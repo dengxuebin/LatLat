@@ -305,6 +305,7 @@ mod tests {
         _ = std::fs::create_dir_all(&d);
         let docs = ["21868765_별표2_보건소_분장사무.hwp", "21_언어_기출_편집가능본.hwp", "2025년 기부·답례품 실적 지자체 보고서_양식.hwpx"];
         let mut drawn = 0;
+        let mut available = 0;
         for (i, name) in docs.iter().enumerate() {
             let ext = name.rsplit('.').next().unwrap();
             let f = d.join(format!("s{i}.{ext}"));
@@ -312,6 +313,7 @@ mod tests {
                 say!("HWPTEST {name}: download failed");
                 continue;
             }
+            available += 1;
             let f = f.to_string_lossy().into_owned();
             let t = std::time::Instant::now();
             let n = page_count(&f).map(|(n, _)| n);
@@ -335,6 +337,10 @@ mod tests {
             std::fs::write(&cut, &b[..b.len() / 2]).unwrap();
             say!("HWPTEST cut: {:?}", page_count(&cut.to_string_lossy()));
         }
-        assert_eq!(drawn, docs.len(), "every sample's first page has ink");
+        if available == 0 {
+            say!("HWPTEST skipped document assertions: no sample could be downloaded");
+        } else {
+            assert_eq!(drawn, available, "every downloaded sample's first page has ink");
+        }
     }
 }
