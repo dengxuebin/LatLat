@@ -2024,7 +2024,7 @@ pub(crate) unsafe fn set_language(ko: bool) {
 // The view menu's plain items, in menu order: (command, English, Korean). VIEW_TOP comes before the
 // Selection colour submenu, VIEW_END after the language item. The README test (view_menu_names_in_readmes)
 // and the WM_COMMAND collision test read these, so a new item is checked against both READMEs.
-pub(crate) const VIEW_TOP: [(usize, &str, &str); 16] = [
+pub(crate) const VIEW_TOP: [(usize, &str, &str); 17] = [
     (ID_TREE, "Folder tree\tCtrl+Shift+E", "폴더 트리\tCtrl+Shift+E"),
     (ID_TREE_QUICK, "Show Explorer Quick access in the folder tree", "폴더 트리에 탐색기 빠른 액세스 표시"),
     (ID_TABS, "Tabs in panes", "패널 탭"),
@@ -2041,6 +2041,7 @@ pub(crate) const VIEW_TOP: [(usize, &str, &str); 16] = [
     (ID_CTXMENU, "Add \"Open in LatLat\" to Explorer's right-click menu", "탐색기 오른쪽 클릭 메뉴에 \"LatLat에서 열기\" 추가"),
     (ID_DEFOPEN, "Open folders in LatLat instead of Explorer", "폴더를 탐색기 대신 LatLat로 열기"),
     (ID_FOLLOW, "Follow Windows light/dark", "Windows 라이트·다크 따르기"),
+    (ID_THEME_MENU, "Colour theme", "색상 테마"),
 ];
 // Toolbar buttons also on the view menu, so the keyboard (Alt / F10) reaches them: the buttons' own commands.
 // Change layout comes first, the theme just above Follow Windows light/dark.
