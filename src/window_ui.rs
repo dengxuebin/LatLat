@@ -550,7 +550,7 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 if n == 4 && GetMenuItemID(sub, 0) == ID_THEME_CLASSIC as u32 {
                     let current = app(|a| a.s.theme) as usize;
                     for (k, id) in [ID_THEME_CLASSIC, ID_THEME_ONE, ID_THEME_NORD, ID_THEME_DRACULA].into_iter().enumerate() {
-                        _ = CheckMenuItem(sub, id as u32, MF_BYCOMMAND | if current == k { MF_CHECKED } else { MF_UNCHECKED });
+                        _ = CheckMenuItem(sub, id as u32, (MF_BYCOMMAND | if current == k { MF_CHECKED } else { MF_UNCHECKED }).0);
                     }
                 }
                 if n > 0 && GetMenuItemID(sub, 0) == ID_ACCENT_SYS as u32 && GetMenuItemID(sub, n - 1) == ID_ACCENT_PICK as u32 {
