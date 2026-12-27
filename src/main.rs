@@ -1702,6 +1702,53 @@ mod tests {
         _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn sample_three_pane_tree() -> layout_tree::LayoutTree {
+        let mut tree = layout_tree::LayoutTree::single(0).unwrap();
+        tree.split_leaf(0, 1, layout_tree::Axis::Vertical, 4_500).unwrap();
+        tree.split_leaf(1, 2, layout_tree::Axis::Horizontal, 4_000).unwrap();
+        tree
+    }
+
+    #[test]
+    fn freeform_tree_roundtrips_and_legacy_grids_convert() {
+        let mut custom = Session::default();
+        custom.set_heights(vec![1, 2]);
+        custom.set_tree(sample_three_pane_tree()).unwrap();
+
+        let ini = custom.to_ini();
+        assert!(ini.contains("layout_tree=v1:V4500(L0,H4000(L1,L2))\n"));
+        assert_eq!(Session::parse(&ini).layout_tree, custom.layout_tree);
+
+        let snapshot = custom.snapshot();
+        assert!(snapshot.contains("layout_tree=v1:"));
+        assert_eq!(Session::parse(&snapshot).layout_tree, custom.layout_tree);
+
+        let mut current = Session::default();
+        current.take_layout(&custom);
+        assert_eq!(current.layout_tree, custom.layout_tree);
+        assert!(layout_differs(&custom, &Session::default()));
+
+        for bad in [
+            "layout_tree=v2:V4500(L0,L1)\n",
+            "layout_tree=v1:V4500(L0,L0)\n",
+            "layout_tree=v1:V4500(L0,L1)\ncols=1,2\n",
+        ] {
+            assert!(Session::parse(bad).layout_tree.is_none(), "{bad:?}");
+        }
+
+        let legacy = Session::parse("cols=1,2\ncolr=0.4,0.6\nrowr=1|0.25,0.75\n");
+        assert!(legacy.layout_tree.is_none());
+        let rects = legacy.effective_tree().normalized_rects();
+        assert_eq!(rects.len(), 3);
+        assert_eq!((rects[0].1.left, rects[0].1.right), (0, 4_000));
+        assert_eq!((rects[1].1.left, rects[1].1.right), (4_000, 10_000));
+        assert_eq!((rects[1].1.bottom, rects[2].1.top), (2_500, 2_500));
+
+        let mut grid = legacy.clone();
+        grid.set_heights(vec![3]);
+        assert!(grid.layout_tree.is_none());
+    }
+
     #[test]
     fn session_layout_args() {
         let mut s = Session { side: 200, active: 3, ..Default::default() };
