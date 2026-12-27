@@ -34,11 +34,12 @@ Move from inherited Grids identity to a distinct LatLat application identity as 
 
 ## Stage 2 — Flexible pane layout system
 
-**Status: Planned**
+**Status: Design documented; implementation planned**
 
 The inherited Grids layout is columns-first: columns share full-height tracks, while rows can be independently divided within each column. LatLat is intended to go beyond that model.
 
-- [ ] Design a freeform workspace in which panes can be positioned and resized independently.
+- [x] Choose a recursive split-tree model and document migration, interaction and acceptance criteria in [Freeform Layout Design](docs/FREEFORM_LAYOUT.md).
+- [ ] Implement the freeform workspace so panes can be split and resized independently.
 - [ ] Support unequal pane sizes and deliberate offsets rather than requiring every pane to align to shared full-height columns.
 - [ ] Add useful alignment guides, snapping and safe resize constraints.
 - [ ] Prevent accidental pane overlap or inaccessible panes while preserving the ability to create intentionally asymmetric layouts.
