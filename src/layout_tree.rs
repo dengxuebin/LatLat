@@ -259,7 +259,7 @@ impl LayoutTree {
                     b'L' => {
                         self.at += 1;
                         let slot = self.number()?;
-                        (slot as usize < MAX_PANES).then_some(Node::Leaf(slot as u8))
+                        ((slot as usize) < MAX_PANES).then_some(Node::Leaf(slot as u8))
                     }
                     b'V' | b'H' => {
                         let axis = if self.take(b'V') { Axis::Vertical } else { self.take(b'H').then_some(Axis::Horizontal)? };
