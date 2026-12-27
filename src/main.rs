@@ -226,6 +226,7 @@ fn main() -> Result<()> {
         let fresh = ini.is_none(); // a new install: the getting started tour once the window is up
         // a new install (no settings yet) follows Windows' light/dark
         let mut s = ini.map(|t| Session::parse(&t)).unwrap_or(Session { follow: true, ..Session::default() });
+        THEME_ID.store(s.theme as usize, Ordering::Relaxed);
         if let Some(d) = theme_target(s.follow, system_dark(), s.dark) {
             s.dark = d;
         }
