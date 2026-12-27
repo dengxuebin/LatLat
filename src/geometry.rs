@@ -140,6 +140,7 @@ pub(crate) enum Hit {
     Side,
     Col(usize),        // boundary after column k
     Row(usize, usize), // (column, boundary after row k in it)
+    Tree(u32, u8, layout_tree::Axis), // split-tree path, depth and axis
 }
 
 // Main window: toolbar on top, status line at the bottom, plates (sidebar + grid) in between.
@@ -156,6 +157,9 @@ pub(crate) struct Geo {
     pub(crate) gx: i32,   // grid left
     pub(crate) xs: Vec<(i32, i32)>,
     pub(crate) ys: Vec<Vec<(i32, i32)>>, // per column
+    pub(crate) tree_panes: Vec<(u8, layout_tree::PixelRect)>,
+    pub(crate) tree_splits: Vec<layout_tree::SplitRect>,
+    pub(crate) freeform: bool,
     pub(crate) zoom: bool, // one pane fills the grid: no splitters
 }
 
@@ -179,9 +183,25 @@ pub(crate) fn geo(a: &App) -> Geo {
     let bot = (rc.bottom - status_h).max(top);
     let side = a.s.side.clamp(s(120), (rc.right - 2 * pad - gap - s(240)).max(s(120)));
     let gx = if a.s.tree { pad + side + gap } else { pad };
+    let tree_layout = a.s.layout_tree.as_ref()
+        .filter(|tree| tree.validate() && tree.pane_count() == a.s.panes())
+        .and_then(|tree| tree.pixel_layout(
+            (rc.right - pad - gx).max(0),
+            (bot - top).max(0),
+            gap,
+            s(60),
+            s(60),
+        ));
+    let (tree_panes, tree_splits, freeform) = match tree_layout {
+        Some((panes, splits)) => (panes, splits, true),
+        None => (Vec::new(), Vec::new(), false),
+    };
     Geo {
         xs: cells(gx, rc.right - pad - gx, &a.s.colr, gap),
         ys: a.s.rowr.iter().map(|r| cells(top, bot - top, r, gap)).collect(),
+        tree_panes,
+        tree_splits,
+        freeform,
         w: rc.right,
         h: rc.bottom,
         top,
@@ -265,6 +285,16 @@ pub(crate) fn remap(old: &[usize], new: &[usize], home: &Homes) -> ([usize; MAXP
 }
 
 pub(crate) fn cell_rect(g: &Geo, h: &[usize], i: usize) -> RECT {
+    if g.freeform {
+        if let Some((_, r)) = g.tree_panes.iter().find(|(slot, _)| *slot as usize == i) {
+            return RECT {
+                left: g.gx + r.left,
+                top: g.top + r.top,
+                right: g.gx + r.right,
+                bottom: g.top + r.bottom,
+            };
+        }
+    }
     let (c, r) = slot(h, i);
     let ((x0, x1), (y0, y1)) = (g.xs[c], g.ys[c][r]);
     RECT { left: x0, top: y0, right: x1, bottom: y1 }
@@ -444,11 +474,25 @@ pub(crate) fn gap_line(g: &Geo, d: Hit, t: i32) -> Option<RECT> {
             g.xs.get(k + 1)?;
             Some(vbar(g.xs[k].1 + g.gap / 2))
         }
-        Hit::Row(c, k) if !g.zoom => {
+        Hit::Row(c, k) if !g.zoom && !g.freeform => {
             let (x0, x1) = *g.xs.get(c)?;
             g.ys.get(c)?.get(k + 1)?;
             let y = g.ys[c][k].1 + g.gap / 2;
             Some(RECT { left: x0, top: y - t / 2, right: x1, bottom: y - t / 2 + t })
+        }
+        Hit::Tree(path, depth, axis) if !g.zoom && g.freeform => {
+            let split = g.tree_splits.iter().find(|s| s.path == path && s.depth == depth && s.axis == axis)?;
+            let d = split.divider;
+            match axis {
+                layout_tree::Axis::Vertical => {
+                    let x = g.gx + d.left + (d.right - d.left) / 2;
+                    Some(RECT { left: x - t / 2, top: g.top + d.top, right: x - t / 2 + t, bottom: g.top + d.bottom })
+                }
+                layout_tree::Axis::Horizontal => {
+                    let y = g.top + d.top + (d.bottom - d.top) / 2;
+                    Some(RECT { left: g.gx + d.left, top: y - t / 2, right: g.gx + d.right, bottom: y - t / 2 + t })
+                }
+            }
         }
         _ => None,
     }
@@ -464,6 +508,12 @@ pub(crate) fn hit(g: &Geo, x: i32, y: i32) -> Option<Hit> {
     if x < g.gx || g.zoom {
         return None;
     }
+    if g.freeform {
+        let (lx, ly) = (x - g.gx, y - g.top);
+        return g.tree_splits.iter().find(|s| {
+            lx >= s.divider.left && lx < s.divider.right && ly >= s.divider.top && ly < s.divider.bottom
+        }).map(|s| Hit::Tree(s.path, s.depth, s.axis));
+    }
     let between = |v: &[(i32, i32)], p: i32| v.windows(2).position(|w| p >= w[0].1 && p < w[1].0);
     if let Some(k) = between(&g.xs, x) {
         return Some(Hit::Col(k));
@@ -471,6 +521,36 @@ pub(crate) fn hit(g: &Geo, x: i32, y: i32) -> Option<Hit> {
     // row gaps belong to one column: rows no longer line up across columns
     let c = g.xs.iter().position(|&(a, b)| x >= a && x < b)?;
     between(&g.ys[c], y).map(|k| Hit::Row(c, k))
+}
+
+
+/// The split ratio at a pointer location, clamped so both child subtrees retain their recursive minimum sizes.
+pub(crate) fn tree_ratio_at(g: &Geo, hit: Hit, x: i32, y: i32) -> Option<u16> {
+    let Hit::Tree(path, depth, axis) = hit else { return None };
+    let split = g.tree_splits.iter().find(|s| s.path == path && s.depth == depth && s.axis == axis)?;
+    let (start, length, pointer, min_first, min_second) = match axis {
+        layout_tree::Axis::Vertical => (
+            split.parent.left,
+            split.parent.right - split.parent.left,
+            x - g.gx,
+            split.min_first,
+            split.min_second,
+        ),
+        layout_tree::Axis::Horizontal => (
+            split.parent.top,
+            split.parent.bottom - split.parent.top,
+            y - g.top,
+            split.min_first,
+            split.min_second,
+        ),
+    };
+    let available = length - g.gap;
+    if available <= 0 || available < min_first.saturating_add(min_second) {
+        return None;
+    }
+    // The split line is the centre of the gap; convert the pointer to the first child's content size.
+    let first = (pointer - start - g.gap / 2).clamp(min_first, available - min_second);
+    Some(((first as i64 * 10_000 + available as i64 / 2) / available as i64).clamp(1, 9_999) as u16)
 }
 
 #[cfg(test)]
