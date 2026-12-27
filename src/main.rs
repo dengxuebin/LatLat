@@ -1206,7 +1206,7 @@ mod tests {
                 }
             }
             for (accent, colour) in p.accents {
-                assert!(contrast(plain_on_color(colour), colour) >= 4.5, "{name} {accent}: {colour:06X}");
+                assert!(contrast(on_color(colour), colour) >= 4.5, "{name} {accent}: {colour:06X}");
             }
         }
     }
@@ -1217,7 +1217,7 @@ mod tests {
             let s = Session { theme, ..Session::default() };
             assert_eq!(Session::parse(&s.to_ini()).theme, theme);
         }
-        for raw in ["theme=4\\n", "theme=-1\\n", "theme=dracula\\n"] {
+        for raw in ["theme=4\n", "theme=-1\n", "theme=dracula\n"] {
             assert_eq!(Session::parse(raw).theme, 0, "{raw:?}");
         }
         assert!(!Session::default().to_ini().contains("theme="));
