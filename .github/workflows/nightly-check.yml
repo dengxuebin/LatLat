@@ -34,7 +34,9 @@ jobs:
       - name: Build unit tests
         shell: bash
         run: |
-          exe=$(cargo test --no-run --target x86_64-pc-windows-gnu --message-format=json | jq -r 'select(.profile.test == true) | .executable // empty' | head -n1)
+          cargo test --no-run --target x86_64-pc-windows-gnu
+          exe=$(find target/x86_64-pc-windows-gnu/debug/deps -maxdepth 1 -type f -name 'latlat-*.exe' -print -quit)
+          test -n "$exe"
           cp "$exe" latlat-test.exe
       - uses: actions/upload-artifact@v4
         with:
