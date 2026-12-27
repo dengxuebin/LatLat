@@ -11,6 +11,7 @@ pub(crate) struct Session {
     pub(crate) heights: Vec<usize>,   // panes per column, left to right (1..=4 columns of 1..=4)
     pub(crate) colr: Vec<f64>,        // column width ratios
     pub(crate) rowr: Vec<Vec<f64>>,   // row height ratios, per column
+    pub(crate) layout_tree: Option<layout_tree::LayoutTree>, // v1 recursive split tree; None means legacy grid layout
     pub(crate) active: usize,
     pub(crate) paths: Vec<String>,     // parsing names per pane slot (numbered down each column, left to right)
     pub(crate) views: Vec<(i32, i32)>, // (FOLDERVIEWMODE, icon size); 0 = shell default
@@ -58,6 +59,7 @@ impl Default for Session {
             heights: vec![2, 2],
             colr: even(2),
             rowr: vec![even(2); 2],
+            layout_tree: None,
             active: 0,
             paths: vec![String::new(); MAXP],
             views: vec![(0, 0); MAXP],
@@ -204,6 +206,7 @@ impl Session {
         self.colr = even(h.len());
         self.rowr = h.iter().map(|&n| even(n)).collect();
         self.heights = h;
+        self.layout_tree = None; // choosing a legacy grid preset replaces any freeform arrangement
         self.active = self.active.min(self.panes() - 1);
     }
 
@@ -211,6 +214,7 @@ impl Session {
         // tabs= came later: a file without it reads as off, as it always did (the new-install default is on)
         let mut s = Session { tabs_on: false, ..Session::default() };
         let mut rowr: Vec<Vec<f64>> = Vec::new();
+        let mut layout_tree: Option<layout_tree::LayoutTree> = None;
         // Notepad's "UTF-8 with BOM" (or PowerShell 5's -Encoding UTF8) would otherwise hide the first key (win=)
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         for line in text.lines() {
@@ -242,6 +246,9 @@ impl Session {
                 }
                 "colr" => s.colr = nums(v),
                 "rowr" => rowr = v.split('|').map(nums).collect(),
+                "layout_tree" => {
+                    layout_tree = v.strip_prefix("v1:").and_then(|encoded| layout_tree::LayoutTree::decode(encoded).ok());
+                }
                 "active" => s.active = v.parse().unwrap_or(0),
                 "accent" => s.accent = u32::from_str_radix(v.trim().trim_start_matches('#'), 16).unwrap_or(s.accent) & 0xFFFFFF,
                 "accent_dark" => s.accent_dark = u32::from_str_radix(v.trim().trim_start_matches('#'), 16).unwrap_or(s.accent_dark) & 0xFFFFFF,
@@ -305,6 +312,7 @@ impl Session {
         // one group per column; an older single group applies to every column
         let group = |c: usize| if rowr.len() == s.heights.len() { rowr.get(c) } else { rowr.first() };
         s.rowr = s.heights.iter().enumerate().map(|(c, &n)| fix(group(c).cloned().unwrap_or_default(), n)).collect();
+        s.layout_tree = layout_tree.filter(|tree| tree.pane_count() == s.panes());
         if s.active >= s.panes() {
             s.active = 0;
         }
@@ -328,7 +336,11 @@ impl Session {
             o += &format!("side_dpi={}\n", self.side_dpi); // older LatLat skip the key
         }
         o += &format!("cols={}\n", join(&self.heights));
-        o += &format!("colr={}\nrowr={rowr}\nactive={}\n", join(&self.colr), self.active);
+        o += &format!("colr={}\nrowr={rowr}\n", join(&self.colr));
+        if let Some(tree) = self.layout_tree.as_ref().filter(|tree| tree.validate() && tree.pane_count() == self.panes()) {
+            o += &format!("layout_tree=v1:{}\n", tree.encode());
+        }
+        o += &format!("active={}\n", self.active);
         o += &format!("accent={:06X}\naccent_dark={:06X}\naccent_sys={}\n", self.accent, self.accent_dark, self.accent_sys as u8);
         o += &format!("dark={}\n", self.dark as u8);
         if self.theme != 0 {
@@ -402,7 +414,8 @@ impl Session {
 
     /// Takes grid + folders from a named session; window position and sidebar width stay as they are.
     pub(crate) fn take_layout(&mut self, o: &Session) {
-        (self.heights, self.colr, self.rowr) = (o.heights.clone(), o.colr.clone(), o.rowr.clone());
+        (self.heights, self.colr, self.rowr, self.layout_tree) =
+            (o.heights.clone(), o.colr.clone(), o.rowr.clone(), o.layout_tree.clone());
         (self.active, self.paths, self.views, self.cols) = (o.active, o.paths.clone(), o.views.clone(), o.cols.clone());
         self.tints = o.tints.clone();
         (self.tabs, self.tab) = (o.tabs.clone(), o.tab.clone());
@@ -639,6 +652,7 @@ pub(crate) fn startup_base(cur: &Session, saved: Option<&str>) -> Session {
 pub(crate) fn layout_differs(cur: &Session, base: &Session) -> bool {
     let near = |x: &[f64], y: &[f64]| x.len() == y.len() && x.iter().zip(y).all(|(a, b)| (a - b).abs() < 0.005);
     cur.heights != base.heights
+        || cur.layout_tree != base.layout_tree
         || !near(&cur.colr, &base.colr)
         || cur.rowr.iter().zip(&base.rowr).any(|(a, b)| !near(a, b))
         || (0..cur.panes()).any(|i| base.views[i].0 != 0 && cur.views[i] != base.views[i])
@@ -1177,6 +1191,7 @@ mod tests {
             heights: vec![1, 3, 2],
             colr: vec![0.25, 0.5, 0.25],
             rowr: vec![vec![1.0], vec![0.5, 0.25, 0.25], vec![0.75, 0.25]],
+            layout_tree: None,
             active: 4,
             paths: slots(String::new(), &[(0, r"C:\Users\홍길동\문서".into()), (1, r"D:\a=b".into()), (2, r"\\nas\share\사진".into()), (3, THIS_PC.into()), (4, r"E:\Work".into()), (5, r"C:\".into())]),
             views: slots((0, 0), &[(0, (4, 48)), (2, (1, 96))]),
@@ -1534,6 +1549,7 @@ mod tests {
             heights: vec![4],
             colr: vec![1.0],
             rowr: vec![vec![0.25; 4]],
+            layout_tree: None,
             active: 2,
             paths: slots(String::new(), &[(0, r"F:\x0".into()), (1, r"F:\x1".into()), (2, r"F:\x2".into()), (3, r"F:\x3".into())]),
             views: slots((0, 0), &[(1, (3, 32))]),
