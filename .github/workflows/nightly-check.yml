@@ -3,7 +3,9 @@
 name: nightly-check
 on:
   push:
-    branches: ['main', 'latlat/**', 'ai-try/**']
+    branches: ['main', 'ai-try/**']
+  pull_request:
+    branches: ['main']
 jobs:
   build:
     runs-on: ubuntu-latest
