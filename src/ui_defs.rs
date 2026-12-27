@@ -10,6 +10,7 @@ pub(crate) const ID_EDIT: i32 = 104;
 pub(crate) const ID_OPEN_IN: i32 = 105;
 pub(crate) const ID_FILTER: i32 = 106;
 pub(crate) const ID_FAV: i32 = 107; // ☆+ / ★: add or remove the pane's folder from favourites
+pub(crate) const ID_REFRESH: i32 = 108; // refresh the pane's Explorer view (F5)
 // top toolbar buttons (children of the main window)
 pub(crate) const ID_TB_LAYOUT: i32 = 201;
 pub(crate) const ID_TB_SAVE: i32 = 202;
