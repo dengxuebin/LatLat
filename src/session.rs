@@ -331,6 +331,9 @@ impl Session {
         o += &format!("colr={}\nrowr={rowr}\nactive={}\n", join(&self.colr), self.active);
         o += &format!("accent={:06X}\naccent_dark={:06X}\naccent_sys={}\n", self.accent, self.accent_dark, self.accent_sys as u8);
         o += &format!("dark={}\n", self.dark as u8);
+        if self.theme != 0 {
+            o += &format!("theme={}\n", self.theme);
+        }
         o += &format!("follow_theme={}\n", self.follow as u8);
         o += &format!("dblup={}\ntree={}\ntree_quick={}\n", self.dblup as u8, self.tree as u8, self.tree_quick as u8);
         o += &format!("hotkey={}\n", self.hotkey as u8);
