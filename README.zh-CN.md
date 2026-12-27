@@ -35,6 +35,7 @@ LatLat 是一个独立开发的 Windows 桌面文件管理器项目，源自 Gri
 - [开发路线图](ROADMAP.md)
 - [更新记录](CHANGELOG.md)
 - [开发环境与 upstream 配置](docs/DEVELOPMENT.md)
+- [自由窗格布局设计](docs/FREEFORM_LAYOUT.md)
 
 ## 许可证与来源
 
