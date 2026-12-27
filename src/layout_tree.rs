@@ -56,6 +56,7 @@ pub(crate) enum TreeError {
     InvalidRatio,
     CannotRemoveLastPane,
     InvalidTree,
+    InvalidFormat,
 }
 
 impl LayoutTree {
@@ -219,6 +220,67 @@ impl LayoutTree {
         Ok(())
     }
 
+    /// Compact, versioned by the containing session key: L<slot> or V/H<ratio>(<first>,<second>).
+    pub(crate) fn encode(&self) -> String {
+        fn write(n: &Node, out: &mut String) {
+            match n {
+                Node::Leaf(slot) => out.push_str(&format!("L{slot}")),
+                Node::Split { axis, ratio, first, second } => {
+                    out.push(match axis { Axis::Vertical => 'V', Axis::Horizontal => 'H' });
+                    out.push_str(&ratio.to_string());
+                    out.push('(');
+                    write(first, out);
+                    out.push(',');
+                    write(second, out);
+                    out.push(')');
+                }
+            }
+        }
+        let mut out = String::new();
+        write(&self.root, &mut out);
+        out
+    }
+
+    pub(crate) fn decode(source: &str) -> Result<Self, TreeError> {
+        struct Parser<'a> { bytes: &'a [u8], at: usize }
+        impl Parser<'_> {
+            fn take(&mut self, want: u8) -> bool {
+                if self.bytes.get(self.at) == Some(&want) { self.at += 1; true } else { false }
+            }
+            fn number(&mut self) -> Option<u16> {
+                let start = self.at;
+                while self.bytes.get(self.at).is_some_and(u8::is_ascii_digit) { self.at += 1; }
+                (self.at > start).then(|| std::str::from_utf8(&self.bytes[start..self.at]).ok()?.parse().ok()).flatten()
+            }
+            fn node(&mut self, depth: usize) -> Option<Node> {
+                if depth > MAX_DEPTH { return None; }
+                match *self.bytes.get(self.at)? {
+                    b'L' => {
+                        self.at += 1;
+                        let slot = self.number()?;
+                        (slot as usize < MAX_PANES).then_some(Node::Leaf(slot as u8))
+                    }
+                    b'V' | b'H' => {
+                        let axis = if self.take(b'V') { Axis::Vertical } else { self.take(b'H').then_some(Axis::Horizontal)? };
+                        let ratio = self.number()?;
+                        if ratio == 0 || ratio as u32 >= BASIS || !self.take(b'(') { return None; }
+                        let first = self.node(depth + 1)?;
+                        if !self.take(b',') { return None; }
+                        let second = self.node(depth + 1)?;
+                        if !self.take(b')') { return None; }
+                        Some(Node::Split { axis, ratio, first: Box::new(first), second: Box::new(second) })
+                    }
+                    _ => None,
+                }
+            }
+        }
+        let mut parser = Parser { bytes: source.as_bytes(), at: 0 };
+        let root = parser.node(0).ok_or(TreeError::InvalidFormat)?;
+        if parser.at != parser.bytes.len() { return Err(TreeError::InvalidFormat); }
+        let tree = Self { root };
+        tree.validate().then_some(tree).ok_or(TreeError::InvalidTree)
+    }
+
     /// Rectangles in normalized 0..10,000 coordinates. Shared split edges use the exact same coordinate.
     pub(crate) fn normalized_rects(&self) -> Vec<(u8, NormRect)> {
         fn walk(n: &Node, r: NormRect, out: &mut Vec<(u8, NormRect)>) {
@@ -352,6 +414,18 @@ mod tests {
             r(1, NormRect { left: 0, top: 2_500, right: 4_000, bottom: 10_000 }),
             r(2, NormRect { left: 4_000, top: 0, right: 10_000, bottom: 10_000 }),
         ]);
+    }
+
+    #[test]
+    fn split_tree_encoding_roundtrips_and_rejects_invalid_input() {
+        let mut tree = LayoutTree::single(0).unwrap();
+        tree.split_leaf(0, 1, Axis::Vertical, 5_000).unwrap();
+        tree.split_leaf(1, 2, Axis::Horizontal, 4_000).unwrap();
+        let encoded = tree.encode();
+        assert_eq!(LayoutTree::decode(&encoded).unwrap(), tree);
+        for bad in ["", "L16", "V0(L0,L1)", "V5000(L0,L0)", "H5000(L0,L1)tail", "V10000(L0,L1)"] {
+            assert!(LayoutTree::decode(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
