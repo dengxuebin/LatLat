@@ -12,10 +12,11 @@ pub(crate) unsafe fn child(parent: HWND, class: PCWSTR, text: PCWSTR, style: u32
 
 // A pane header's buttons, left to right: (id, name, tooltip), English and Korean. The Ctrl hints (keyboard.rs) take
 // their keys from these tooltips, so a keycap can't name another key than its tooltip does.
-pub(crate) const PANE_TIPS: [(i32, (&str, &str), (&str, &str)); 5] = [
+pub(crate) const PANE_TIPS: [(i32, (&str, &str), (&str, &str)); 6] = [
     (ID_BACK, ("Back", "뒤로"), ("Back  (Alt+←) · right-click: recent folders", "뒤로  (Alt+←) · 오른쪽 클릭: 최근 폴더")),
     (ID_FWD, ("Forward", "앞으로"), ("Forward  (Alt+→) · right-click: recent folders", "앞으로  (Alt+→) · 오른쪽 클릭: 최근 폴더")),
     (ID_UP, ("Parent folder", "상위 폴더"), ("Parent folder  (Alt+↑)", "상위 폴더  (Alt+↑)")),
+    (ID_REFRESH, ("Refresh", "새로 고침"), ("Refresh the current pane  (F5)", "현재 패널 새로 고침  (F5)")),
     (ID_OPEN_IN, ("Open in another pane", "다른 패널에서 열기"), ("Open in / copy or move to / swap with another pane  (Ctrl+M)", "다른 패널에서 열기 / 복사·이동 / 자리 바꾸기  (Ctrl+M)")),
     (ID_FAV, ("Favourite", "즐겨찾기"), ("Add to favourites (filled star: remove)  (Ctrl+Shift+B)", "즐겨찾기에 추가 (채워진 별: 빼기)  (Ctrl+Shift+B)")),
 ];
@@ -365,6 +366,7 @@ unsafe fn head_moves(h: HWND) -> Option<(Vec<(HWND, RECT)>, PaneGeo)> {
     };
     let ctl = |id: i32| GetDlgItem(Some(h), id).unwrap_or_default();
     let mut moves: Vec<(HWND, RECT)> = [ID_BACK, ID_FWD, ID_UP, ID_OPEN_IN].iter().zip(pg.btn).map(|(&id, r)| (ctl(id), r)).collect();
+    moves.push((ctl(ID_REFRESH), pg.refresh));
     moves.push((ctl(ID_EDIT), inside(pg.addr, crumb_field(pg.addr, dpi).left - pg.addr.left, s(6)))); // where the crumbs start
     moves.push((ctl(ID_FILTER), inside(pg.filt, s(24), s(6))));
     moves.push((ctl(ID_FAV), pg.fav));
@@ -605,7 +607,7 @@ pub(crate) unsafe fn set_active(i: usize) {
 
 pub(crate) unsafe fn repaint_header(pane: HWND) {
     _ = InvalidateRect(Some(pane), None, false);
-    for id in [ID_BACK, ID_FWD, ID_UP, ID_OPEN_IN, ID_FAV, ID_EDIT, ID_FILTER] {
+    for id in [ID_BACK, ID_FWD, ID_UP, ID_REFRESH, ID_OPEN_IN, ID_FAV, ID_EDIT, ID_FILTER] {
         if let Ok(c) = GetDlgItem(Some(pane), id) {
             _ = InvalidateRect(Some(c), None, true);
         }
