@@ -1188,6 +1188,42 @@ mod tests {
     }
 
     #[test]
+    fn built_in_theme_palettes_are_readable() {
+        let palettes = [
+            ("Classic light", &LIGHT),
+            ("Classic dark", &DARK),
+            ("One Light", &ONE_LIGHT),
+            ("One Dark", &ONE_DARK),
+            ("Nord Light", &NORD_LIGHT),
+            ("Nord dark", &NORD_DARK),
+            ("Dracula light", &DRACULA_LIGHT),
+            ("Dracula dark", &DRACULA_DARK),
+        ];
+        for (name, p) in palettes {
+            for fg in [p.text, p.sub] {
+                for bg in [p.bg, p.card, p.pill] {
+                    assert!(contrast(fg, bg) >= 4.5, "{name}: {fg:06X} on {bg:06X}");
+                }
+            }
+            for (accent, colour) in p.accents {
+                assert!(contrast(plain_on_color(colour), colour) >= 4.5, "{name} {accent}: {colour:06X}");
+            }
+        }
+    }
+
+    #[test]
+    fn colour_theme_setting_roundtrips_and_rejects_unknown_ids() {
+        for theme in 0..=3 {
+            let s = Session { theme, ..Session::default() };
+            assert_eq!(Session::parse(&s.to_ini()).theme, theme);
+        }
+        for raw in ["theme=4\\n", "theme=-1\\n", "theme=dracula\\n"] {
+            assert_eq!(Session::parse(raw).theme, 0, "{raw:?}");
+        }
+        assert!(!Session::default().to_ini().contains("theme="));
+    }
+
+    #[test]
     fn follow_theme_setting() {
         assert!(!Session::parse("side=300\ndark=1\n").follow); // older ini: off
         let s = Session::parse(&Session { follow: true, ..Session::default() }.to_ini());
