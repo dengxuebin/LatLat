@@ -133,6 +133,75 @@ pub(crate) const DARK: Palette = Palette {
     accents: [("하늘", 0x4C6FA8), ("그레이", 0x4B4B4B), ("라벤더", 0x6A5AA8), ("세이지", 0x3E8676), ("피치", 0xA8624A), ("로즈", 0xA65A78)],
 };
 
+
+pub(crate) const ONE_LIGHT: Palette = Palette {
+    bg: 0xFAFAFA,
+    card: 0xFFFFFF,
+    line: 0xE5E5E6,
+    pill: 0xF1F1F1,
+    text: 0x383A42,
+    sub: 0x5B5F6A,
+    warn: 0xE45649,
+    accents: [("하늘", 0x0184BC), ("그레이", 0xA0A1A7), ("라벤더", 0xA626A4), ("세이지", 0x50A14F), ("피치", 0x986801), ("로즈", 0xE45649)],
+};
+
+pub(crate) const ONE_DARK: Palette = Palette {
+    bg: 0x21252B,
+    card: 0x282C34,
+    line: 0x3E4451,
+    pill: 0x2C313A,
+    text: 0xABB2BF,
+    sub: 0x858B98,
+    warn: 0xE06C75,
+    accents: [("하늘", 0x61AFEF), ("그레이", 0x5C6370), ("라벤더", 0xC678DD), ("세이지", 0x98C379), ("피치", 0xD19A66), ("로즈", 0xE06C75)],
+};
+
+pub(crate) const NORD_LIGHT: Palette = Palette {
+    bg: 0xECEFF4,
+    card: 0xFFFFFF,
+    line: 0xD8DEE9,
+    pill: 0xE5E9F0,
+    text: 0x2E3440,
+    sub: 0x4C566A,
+    warn: 0xBF616A,
+    accents: [("하늘", 0x5E81AC), ("그레이", 0xA3AAB8), ("라벤더", 0xB48EAD), ("세이지", 0x7A9B78), ("피치", 0xD08770), ("로즈", 0xBF616A)],
+};
+
+pub(crate) const NORD_DARK: Palette = Palette {
+    bg: 0x2E3440,
+    card: 0x3B4252,
+    line: 0x4C566A,
+    pill: 0x434C5E,
+    text: 0xECEFF4,
+    sub: 0xD8DEE9,
+    warn: 0xBF616A,
+    accents: [("하늘", 0x88C0D0), ("그레이", 0x616E88), ("라벤더", 0xB48EAD), ("세이지", 0xA3BE8C), ("피치", 0xD08770), ("로즈", 0xBF616A)],
+};
+
+pub(crate) const DRACULA_LIGHT: Palette = Palette {
+    bg: 0xF8F7FC,
+    card: 0xFFFFFF,
+    line: 0xE3E0EF,
+    pill: 0xF0EEF8,
+    text: 0x282A36,
+    sub: 0x56586A,
+    warn: 0xD13B45,
+    accents: [("하늘", 0x337C98), ("그레이", 0x9698A8), ("라벤더", 0x9060C4), ("세이지", 0x3D8C65), ("피치", 0xB36B27), ("로즈", 0xB4448D)],
+};
+
+pub(crate) const DRACULA_DARK: Palette = Palette {
+    bg: 0x282A36,
+    card: 0x343746,
+    line: 0x44475A,
+    pill: 0x383A4A,
+    text: 0xF8F8F2,
+    sub: 0xC9C9D3,
+    warn: 0xFF5555,
+    accents: [("하늘", 0x8BE9FD), ("그레이", 0x6272A4), ("라벤더", 0xBD93F9), ("세이지", 0x50FA7B), ("피치", 0xFFB86C), ("로즈", 0xFF79C6)],
+};
+
+pub(crate) static THEME_ID: AtomicUsize = AtomicUsize::new(0); // 0 Classic, 1 One, 2 Nord, 3 Dracula
+
 pub(crate) static DARK_ON: AtomicBool = AtomicBool::new(false);
 pub(crate) static KO: AtomicBool = AtomicBool::new(false);
 pub(crate) static TABS_ON: AtomicBool = AtomicBool::new(true); // copy of Session::tabs_on for pane_geo
@@ -161,10 +230,11 @@ pub(crate) fn pal() -> Palette {
 
 // The saved theme's palette, whatever is on screen: selection colour presets, menu ticks, colour labels.
 pub(crate) fn theme_pal(dark: bool) -> &'static Palette {
-    if dark {
-        &DARK
-    } else {
-        &LIGHT
+    match THEME_ID.load(Ordering::Relaxed).min(3) {
+        1 => if dark { &ONE_DARK } else { &ONE_LIGHT },
+        2 => if dark { &NORD_DARK } else { &NORD_LIGHT },
+        3 => if dark { &DRACULA_DARK } else { &DRACULA_LIGHT },
+        _ => if dark { &DARK } else { &LIGHT },
     }
 }
 
