@@ -50,10 +50,10 @@ The inherited Grids layout is columns-first: columns share full-height tracks, w
 **Status: Planned**
 
 - [ ] Replace the current small set of light/dark palettes and selection accents with full application themes.
-- [ ] Provide built-in themes such as One Dark, Nord and Dracula.
+- [x] Provide built-in Classic, One Dark / One Light, Nord and Dracula palette families.
 - [ ] Support custom theme files, import and export.
-- [ ] Define all relevant UI colours consistently: backgrounds, surfaces, borders, text, muted text, selection, focus, warnings and status states.
-- [ ] Keep readable contrast and Windows high-contrast accessibility support.
+- [x] Define backgrounds, surfaces, borders, text, muted text, selection accents, warnings and status colours for each built-in palette.
+- [x] Keep readable text/accent contrast and retain Windows high-contrast accessibility support.
 
 ## Stage 4 — Navigation and pane usability
 
