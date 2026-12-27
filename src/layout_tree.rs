@@ -48,6 +48,18 @@ pub(crate) struct PixelRect {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SplitRect {
+    /// Branch path from the root: 0 = first child, 1 = second child, most-significant bit first.
+    pub(crate) path: u32,
+    pub(crate) depth: u8,
+    pub(crate) axis: Axis,
+    pub(crate) parent: PixelRect,
+    pub(crate) divider: PixelRect,
+    pub(crate) min_first: i32,
+    pub(crate) min_second: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TreeError {
     InvalidSlot,
     DuplicateSlot,
@@ -323,6 +335,133 @@ impl LayoutTree {
         rects.iter().all(|(_, r)| r.right - r.left >= min_width && r.bottom - r.top >= min_height).then_some(rects)
     }
 
+    /// Change a split by its compact root-to-node path (first child = 0, second child = 1).
+    pub(crate) fn set_ratio_path(&mut self, path: u32, depth: u8, ratio: u16) -> Result<(), TreeError> {
+        if ratio == 0 || ratio as u32 >= BASIS || depth as usize > MAX_DEPTH {
+            return Err(TreeError::InvalidRatio);
+        }
+        fn set(n: &mut Node, path: u32, depth: u8, at: u8, ratio: u16) -> bool {
+            if at == depth {
+                if let Node::Split { ratio: current, .. } = n {
+                    *current = ratio;
+                    return true;
+                }
+                return false;
+            }
+            let Node::Split { first, second, .. } = n else { return false };
+            let bit = (path >> (depth - at - 1)) & 1;
+            set(if bit == 0 { first } else { second }, path, depth, at + 1, ratio)
+        }
+        if set(&mut self.root, path, depth, 0, ratio) && self.validate() {
+            Ok(())
+        } else {
+            Err(TreeError::UnknownSlot)
+        }
+    }
+
+    /// Pixel panes and divider hit regions, with recursive minimum-size enforcement.
+    /// Coordinates are local to the supplied content rectangle; gaps are not part of either adjacent pane.
+    pub(crate) fn pixel_layout(
+        &self,
+        width: i32,
+        height: i32,
+        gap: i32,
+        min_width: i32,
+        min_height: i32,
+    ) -> Option<(Vec<(u8, PixelRect)>, Vec<SplitRect>)> {
+        if width <= 0 || height <= 0 || gap < 0 || min_width <= 0 || min_height <= 0 || !self.validate() {
+            return None;
+        }
+        fn minimum(n: &Node, gap: i32, min_w: i32, min_h: i32) -> (i32, i32) {
+            match n {
+                Node::Leaf(_) => (min_w, min_h),
+                Node::Split { axis: Axis::Vertical, first, second, .. } => {
+                    let (aw, ah) = minimum(first, gap, min_w, min_h);
+                    let (bw, bh) = minimum(second, gap, min_w, min_h);
+                    (aw.saturating_add(gap).saturating_add(bw), ah.max(bh))
+                }
+                Node::Split { axis: Axis::Horizontal, first, second, .. } => {
+                    let (aw, ah) = minimum(first, gap, min_w, min_h);
+                    let (bw, bh) = minimum(second, gap, min_w, min_h);
+                    (aw.max(bw), ah.saturating_add(gap).saturating_add(bh))
+                }
+            }
+        }
+        fn walk(
+            n: &Node,
+            rect: PixelRect,
+            path: u32,
+            depth: u8,
+            gap: i32,
+            min_w: i32,
+            min_h: i32,
+            panes: &mut Vec<(u8, PixelRect)>,
+            splits: &mut Vec<SplitRect>,
+        ) -> bool {
+            match n {
+                Node::Leaf(slot) => {
+                    panes.push((*slot, rect));
+                    true
+                }
+                Node::Split { axis, ratio, first, second } => {
+                    if depth as usize >= MAX_DEPTH {
+                        return false;
+                    }
+                    let (first_min, second_min) = match axis {
+                        Axis::Vertical => (minimum(first, gap, min_w, min_h).0, minimum(second, gap, min_w, min_h).0),
+                        Axis::Horizontal => (minimum(first, gap, min_w, min_h).1, minimum(second, gap, min_w, min_h).1),
+                    };
+                    let length = match axis {
+                        Axis::Vertical => rect.right - rect.left,
+                        Axis::Horizontal => rect.bottom - rect.top,
+                    };
+                    let available = length - gap;
+                    if available < first_min.saturating_add(second_min) {
+                        return false;
+                    }
+                    let wanted = (available as i64 * *ratio as i64 / BASIS as i64) as i32;
+                    let first_size = wanted.clamp(first_min, available - second_min);
+                    let cut = match axis {
+                        Axis::Vertical => rect.left + first_size,
+                        Axis::Horizontal => rect.top + first_size,
+                    };
+                    let (first_rect, second_rect, divider) = match axis {
+                        Axis::Vertical => (
+                            PixelRect { right: cut, ..rect },
+                            PixelRect { left: cut + gap, ..rect },
+                            PixelRect { left: cut, right: cut + gap, ..rect },
+                        ),
+                        Axis::Horizontal => (
+                            PixelRect { bottom: cut, ..rect },
+                            PixelRect { top: cut + gap, ..rect },
+                            PixelRect { top: cut, bottom: cut + gap, ..rect },
+                        ),
+                    };
+                    splits.push(SplitRect {
+                        path,
+                        depth,
+                        axis: *axis,
+                        parent: rect,
+                        divider,
+                        min_first: first_min,
+                        min_second: second_min,
+                    });
+                    walk(first, first_rect, path << 1, depth + 1, gap, min_w, min_h, panes, splits)
+                        && walk(second, second_rect, (path << 1) | 1, depth + 1, gap, min_w, min_h, panes, splits)
+                }
+            }
+        }
+        let root = PixelRect { left: 0, top: 0, right: width, bottom: height };
+        let need = minimum(&self.root, gap, min_width, min_height);
+        if need.0 > width || need.1 > height {
+            return None;
+        }
+        let mut panes = Vec::with_capacity(self.pane_count());
+        let mut splits = Vec::with_capacity(self.pane_count().saturating_sub(1));
+        walk(&self.root, root, 0, 0, gap, min_width, min_height, &mut panes, &mut splits)
+            .then_some((panes, splits))
+    }
+
     /// Convert the legacy columns + per-column rows into the same visible arrangement as a split tree.
     pub(crate) fn from_grid(heights: &[usize], colr: &[f64], rowr: &[Vec<f64>]) -> Option<Self> {
         if heights.is_empty() || heights.len() != colr.len() || heights.iter().any(|&h| h == 0) || heights.iter().sum::<usize>() > MAX_PANES {
@@ -427,6 +566,33 @@ mod tests {
         for bad in ["", "L16", "V0(L0,L1)", "V5000(L0,L0)", "H5000(L0,L1)tail", "V10000(L0,L1)"] {
             assert!(LayoutTree::decode(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn splitter_geometry_has_exact_gaps_and_recursive_minimums() {
+        let mut tree = LayoutTree::single(0).unwrap();
+        tree.split_leaf(0, 1, Axis::Vertical, 5_000).unwrap();
+        tree.split_leaf(1, 2, Axis::Horizontal, 4_000).unwrap();
+
+        let (panes, splits) = tree.pixel_layout(1_000, 600, 8, 120, 100).unwrap();
+        assert_eq!(panes, vec![
+            (0, PixelRect { left: 0, top: 0, right: 496, bottom: 600 }),
+            (1, PixelRect { left: 504, top: 0, right: 1_000, bottom: 236 }),
+            (2, PixelRect { left: 504, top: 244, right: 1_000, bottom: 600 }),
+        ]);
+        assert_eq!(splits.len(), 2);
+        assert_eq!(splits[0].divider, PixelRect { left: 496, top: 0, right: 504, bottom: 600 });
+        assert_eq!(splits[1].divider, PixelRect { left: 504, top: 236, right: 1_000, bottom: 244 });
+        assert_eq!((splits[0].path, splits[0].depth, splits[1].path, splits[1].depth), (0, 0, 1, 1));
+
+        // The right subtree itself needs two minimum-height panes; the root also needs room for both widths.
+        assert!(tree.pixel_layout(247, 600, 8, 120, 100).is_none());
+        assert!(tree.pixel_layout(1_000, 207, 8, 120, 100).is_none());
+
+        tree.set_ratio_path(1, 1, 7_000).unwrap();
+        let (after, _) = tree.pixel_layout(1_000, 600, 8, 120, 100).unwrap();
+        assert_eq!(after[1].1.bottom, 414);
+        assert_eq!(after[2].1.top, 422);
     }
 
     #[test]
