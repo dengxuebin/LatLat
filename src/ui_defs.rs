@@ -348,6 +348,7 @@ pub(crate) fn glyph(id: i32) -> &'static str {
         ID_BACK => "\u{E72B}",
         ID_FWD => "\u{E72A}",
         ID_UP => "\u{E74A}",
+        ID_REFRESH => "\u{E72C}",
         ID_OPEN_IN => "\u{E8AB}",
         ID_TB_LAYOUT => "\u{E8A9}",
         ID_TB_SAVE => "\u{E74E}",
