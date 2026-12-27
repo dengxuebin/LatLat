@@ -4,7 +4,7 @@
 
 LatLat 是一个独立开发的 Windows 桌面文件管理器项目，源自 Grids。我们的方向是在保留 Windows Explorer 原生文件视图和文件操作体验的基础上，重点改进多窗格布局自由度、主题系统和工作区管理。
 
-> **项目状态：早期开发（0.1.0）。** 在 `latlat/identity-migration` 分支中，程序包名、EXE 名称、窗口类、单实例标识、Explorer 集成名称和自动更新源已切换到 LatLat。若程序旁边还没有 `latlat.ini`，LatLat 会尝试读取旧的 `grids.ini`；后续设置写入 `latlat.ini`，不会移动、覆盖或删除原文件。旧的 `.grids` 和 `.qdr` 会话文件仍可打开；新会话使用 `.latlat` 扩展名。当前程序图标仍暂时沿用 Grids，后续会替换为 LatLat 品牌图标。版本标签匹配 Cargo 版本时，GitHub Actions 会自动发布更新器所需的 ZIP 和 SHA-256 校验文件；目前还没有发布正式版本。自由布局和完整主题系统仍在规划中。
+> **项目状态：早期开发（0.1.0）。** 在 `latlat/identity-migration` 分支中，程序包名、EXE 名称、窗口类、单实例标识、Explorer 集成名称和自动更新源已切换到 LatLat。若程序旁边还没有 `latlat.ini`，LatLat 会尝试读取旧的 `grids.ini`；后续设置写入 `latlat.ini`，不会移动、覆盖或删除原文件。旧的 `.grids` 和 `.qdr` 会话文件仍可打开；新会话使用 `.latlat` 扩展名。程序图标已经改为 LatLat 自有的多分辨率图标，由 `build.rs` 在构建时生成。版本标签匹配 Cargo 版本时，GitHub Actions 会自动发布更新器所需的 ZIP 和 SHA-256 校验文件；目前还没有发布正式版本。自由布局和完整主题系统仍在规划中。
 
 ## 项目目标
 
