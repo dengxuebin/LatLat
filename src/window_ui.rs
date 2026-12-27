@@ -494,6 +494,15 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 ID_DEFOPEN => toggle_default_open(h),
                 ID_AUTOSTART => toggle_autostart(),
                 ID_TRAY => toggle_tray(h),
+                id if (ID_THEME_CLASSIC..=ID_THEME_DRACULA).contains(&id) => {
+                    let theme = (id - ID_THEME_CLASSIC) as u8;
+                    app(|a| a.s.theme = theme);
+                    THEME_ID.store(theme as usize, Ordering::Relaxed);
+                    retheme();
+                    if HC_ON.load(Ordering::Relaxed) {
+                        set_note(hc_text().into());
+                    }
+                }
                 ID_LANG => set_language(!KO.load(Ordering::Relaxed)),
                 ID_HELP => open_help(),
                 ID_ABOUT => about(h),
@@ -538,6 +547,12 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 }
                 let sub = HMENU(wp.0 as _);
                 let n = GetMenuItemCount(Some(sub));
+                if n == 4 && GetMenuItemID(sub, 0) == ID_THEME_CLASSIC as u32 {
+                    let current = app(|a| a.s.theme) as usize;
+                    for (k, id) in [ID_THEME_CLASSIC, ID_THEME_ONE, ID_THEME_NORD, ID_THEME_DRACULA].into_iter().enumerate() {
+                        _ = CheckMenuItem(sub, id as u32, MF_BYCOMMAND | if current == k { MF_CHECKED } else { MF_UNCHECKED });
+                    }
+                }
                 if n > 0 && GetMenuItemID(sub, 0) == ID_ACCENT_SYS as u32 && GetMenuItemID(sub, n - 1) == ID_ACCENT_PICK as u32 {
                     accent_chips(sub, dark);
                 }
@@ -2070,11 +2085,24 @@ pub(crate) unsafe fn make_menus() -> Result<HMENU> {
     let [layout, theme] = VIEW_BUTTONS;
     item(view, MF_STRING, layout.0, tr(layout.1, layout.2))?;
     AppendMenuW(view, MF_SEPARATOR, 0, PCWSTR::null())?;
+    let themes = CreatePopupMenu()?;
+    for (id, en, ko) in [
+        (ID_THEME_CLASSIC, "Classic", "기본"),
+        (ID_THEME_ONE, "One Dark / One Light", "One Dark / One Light"),
+        (ID_THEME_NORD, "Nord", "Nord"),
+        (ID_THEME_DRACULA, "Dracula", "Dracula"),
+    ] {
+        item(themes, MF_STRING, id, tr(en, ko))?;
+    }
     for (id, en, ko) in VIEW_TOP {
         if id == ID_FOLLOW {
             item(view, MF_STRING, theme.0, tr(theme.1, theme.2))?;
         }
-        item(view, MF_STRING, id, tr(en, ko))?;
+        if id == ID_THEME_MENU {
+            AppendMenuW(view, MF_POPUP, themes.0 as usize, &HSTRING::from(tr(en, ko)))?;
+        } else {
+            item(view, MF_STRING, id, tr(en, ko))?;
+        }
     }
     let colors = CreatePopupMenu()?;
     item(colors, MF_STRING, ID_ACCENT_SYS, tr("Windows accent colour", "Windows 강조 색"))?;
