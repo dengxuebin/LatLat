@@ -17,6 +17,7 @@ pub(crate) struct Session {
     pub(crate) accent: u32,            // selection colour 0xRRGGBB, light theme
     pub(crate) accent_dark: u32,       // selection colour, dark theme
     pub(crate) accent_sys: bool,       // shown instead: Windows' accent colour, in a shade for the theme (sys_accent)
+    pub(crate) theme: u8,               // application colour theme: 0 Classic, 1 One, 2 Nord, 3 Dracula
     pub(crate) dark: bool,
     pub(crate) follow: bool,           // dark follows Windows' app light/dark setting (on for a new install)
     pub(crate) dblup: bool,            // double-click on empty space goes to the parent folder
@@ -63,6 +64,7 @@ impl Default for Session {
             accent: LIGHT.accents[1].1, // gray
             accent_dark: DARK.accents[1].1,
             accent_sys: false,
+            theme: 0,
             dark: false,
             follow: false,
             dblup: true,
@@ -245,6 +247,7 @@ impl Session {
                 "accent_dark" => s.accent_dark = u32::from_str_radix(v.trim().trim_start_matches('#'), 16).unwrap_or(s.accent_dark) & 0xFFFFFF,
                 "accent_sys" => s.accent_sys = v.trim() == "1",
                 "dark" => s.dark = v.trim() == "1",
+                "theme" => s.theme = v.trim().parse::<u8>().ok().filter(|&k| k <= 3).unwrap_or(0),
                 "follow_theme" => s.follow = v.trim() == "1",
                 "dblup" => s.dblup = v.trim() != "0",
                 "tree" => s.tree = v.trim() != "0",
