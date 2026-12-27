@@ -828,6 +828,16 @@ pub(crate) extern "system" fn pane_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                         mouse_tip(TIP_UP);
                     }
                 }
+                (ID_REFRESH, _) => {
+                    if let Some(i) = pane_of(h) {
+                        set_active(i);
+                        resum_sizes();
+                        if let Some(sv) = view_of::<IShellView>(i) {
+                            _ = sv.Refresh();
+                        }
+                        spin_refresh(i);
+                    }
+                }
                 (ID_OPEN_IN, _) => {
                     if let Some(i) = pane_of(h) {
                         open_in_menu(h, i);
