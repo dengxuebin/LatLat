@@ -1,0 +1,374 @@
+#![allow(dead_code)]
+
+// The next-generation pane layout model. This is a pure, tested geometry core;
+// panes are still placed by the legacy grid until the UI migration is completed.
+
+use std::collections::HashSet;
+
+const BASIS: u32 = 10_000;
+const MAX_PANES: usize = 16;
+const MAX_DEPTH: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Axis {
+    Vertical,   // first child left, second child right
+    Horizontal, // first child top, second child bottom
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Node {
+    Leaf(u8),
+    Split {
+        axis: Axis,
+        ratio: u16,
+        first: Box<Node>,
+        second: Box<Node>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LayoutTree {
+    root: Node,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NormRect {
+    pub(crate) left: u16,
+    pub(crate) top: u16,
+    pub(crate) right: u16,
+    pub(crate) bottom: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PixelRect {
+    pub(crate) left: i32,
+    pub(crate) top: i32,
+    pub(crate) right: i32,
+    pub(crate) bottom: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TreeError {
+    InvalidSlot,
+    DuplicateSlot,
+    UnknownSlot,
+    TooManyPanes,
+    InvalidRatio,
+    CannotRemoveLastPane,
+    InvalidTree,
+}
+
+impl LayoutTree {
+    pub(crate) fn single(slot: u8) -> Result<Self, TreeError> {
+        if slot as usize >= MAX_PANES {
+            return Err(TreeError::InvalidSlot);
+        }
+        Ok(Self { root: Node::Leaf(slot) })
+    }
+
+    pub(crate) fn pane_count(&self) -> usize {
+        fn count(n: &Node) -> usize {
+            match n {
+                Node::Leaf(_) => 1,
+                Node::Split { first, second, .. } => count(first) + count(second),
+            }
+        }
+        count(&self.root)
+    }
+
+    pub(crate) fn contains(&self, slot: u8) -> bool {
+        fn has(n: &Node, slot: u8) -> bool {
+            match n {
+                Node::Leaf(k) => *k == slot,
+                Node::Split { first, second, .. } => has(first, slot) || has(second, slot),
+            }
+        }
+        has(&self.root, slot)
+    }
+
+    pub(crate) fn validate(&self) -> bool {
+        fn visit(n: &Node, depth: usize, seen: &mut HashSet<u8>) -> bool {
+            if depth > MAX_DEPTH {
+                return false;
+            }
+            match n {
+                Node::Leaf(k) => (*k as usize) < MAX_PANES && seen.insert(*k),
+                Node::Split { ratio, first, second, .. } => {
+                    *ratio > 0
+                        && (*ratio as u32) < BASIS
+                        && visit(first, depth + 1, seen)
+                        && visit(second, depth + 1, seen)
+                }
+            }
+        }
+        let mut seen = HashSet::new();
+        visit(&self.root, 0, &mut seen) && !seen.is_empty() && seen.len() <= MAX_PANES
+    }
+
+    /// Split one leaf; the existing pane stays in the first region and the new slot occupies the second.
+    pub(crate) fn split_leaf(&mut self, slot: u8, new_slot: u8, axis: Axis, ratio: u16) -> Result<(), TreeError> {
+        if new_slot as usize >= MAX_PANES || slot as usize >= MAX_PANES {
+            return Err(TreeError::InvalidSlot);
+        }
+        if self.contains(new_slot) {
+            return Err(TreeError::DuplicateSlot);
+        }
+        if !self.contains(slot) {
+            return Err(TreeError::UnknownSlot);
+        }
+        if ratio == 0 || ratio as u32 >= BASIS {
+            return Err(TreeError::InvalidRatio);
+        }
+        if self.pane_count() >= MAX_PANES {
+            return Err(TreeError::TooManyPanes);
+        }
+        fn replace(n: &mut Node, slot: u8, new_slot: u8, axis: Axis, ratio: u16) -> bool {
+            match n {
+                Node::Leaf(k) if *k == slot => {
+                    *n = Node::Split {
+                        axis,
+                        ratio,
+                        first: Box::new(Node::Leaf(slot)),
+                        second: Box::new(Node::Leaf(new_slot)),
+                    };
+                    true
+                }
+                Node::Leaf(_) => false,
+                Node::Split { first, second, .. } => {
+                    replace(first, slot, new_slot, axis, ratio) || replace(second, slot, new_slot, axis, ratio)
+                }
+            }
+        }
+        if replace(&mut self.root, slot, new_slot, axis, ratio) && self.validate() {
+            Ok(())
+        } else {
+            Err(TreeError::InvalidTree)
+        }
+    }
+
+    /// Collapse the parent of a leaf, letting its sibling subtree occupy the whole parent rectangle.
+    pub(crate) fn remove_leaf(&mut self, slot: u8) -> Result<(), TreeError> {
+        if !self.contains(slot) {
+            return Err(TreeError::UnknownSlot);
+        }
+        if self.pane_count() <= 1 {
+            return Err(TreeError::CannotRemoveLastPane);
+        }
+        fn remove(n: Node, slot: u8) -> Result<Option<Node>, TreeError> {
+            match n {
+                Node::Leaf(k) => {
+                    if k == slot { Ok(None) } else { Ok(Some(Node::Leaf(k))) }
+                }
+                Node::Split { axis, ratio, first, second } => {
+                    match remove(*first, slot)? {
+                        None => return Ok(Some(*second)),
+                        Some(first) => match remove(*second, slot)? {
+                            None => return Ok(Some(first)),
+                            Some(second) => Ok(Some(Node::Split { axis, ratio, first: Box::new(first), second: Box::new(second) })),
+                        },
+                    }
+                }
+            }
+        }
+        let Some(root) = remove(self.root.clone(), slot)? else {
+            return Err(TreeError::CannotRemoveLastPane);
+        };
+        self.root = root;
+        if self.validate() { Ok(()) } else { Err(TreeError::InvalidTree) }
+    }
+
+    /// Change one split. path=false descends into the first child; path=true into the second.
+    pub(crate) fn set_ratio(&mut self, path: &[bool], ratio: u16) -> Result<(), TreeError> {
+        if ratio == 0 || ratio as u32 >= BASIS {
+            return Err(TreeError::InvalidRatio);
+        }
+        fn set(n: &mut Node, path: &[bool], ratio: u16) -> bool {
+            match n {
+                Node::Leaf(_) => false,
+                Node::Split { ratio: r, first, second, .. } if path.is_empty() => {
+                    *r = ratio;
+                    true
+                }
+                Node::Split { first, .. } if !path[0] => set(first, &path[1..], ratio),
+                Node::Split { second, .. } => set(second, &path[1..], ratio),
+            }
+        }
+        if set(&mut self.root, path, ratio) && self.validate() {
+            Ok(())
+        } else {
+            Err(TreeError::UnknownSlot)
+        }
+    }
+
+    pub(crate) fn swap_slots(&mut self, a: u8, b: u8) -> Result<(), TreeError> {
+        if a as usize >= MAX_PANES || b as usize >= MAX_PANES {
+            return Err(TreeError::InvalidSlot);
+        }
+        if !self.contains(a) || !self.contains(b) {
+            return Err(TreeError::UnknownSlot);
+        }
+        fn swap(n: &mut Node, a: u8, b: u8) {
+            match n {
+                Node::Leaf(k) if *k == a => *k = b,
+                Node::Leaf(k) if *k == b => *k = a,
+                Node::Leaf(_) => {}
+                Node::Split { first, second, .. } => { swap(first, a, b); swap(second, a, b); }
+            }
+        }
+        swap(&mut self.root, a, b);
+        Ok(())
+    }
+
+    /// Rectangles in normalized 0..10,000 coordinates. Shared split edges use the exact same coordinate.
+    pub(crate) fn normalized_rects(&self) -> Vec<(u8, NormRect)> {
+        fn walk(n: &Node, r: NormRect, out: &mut Vec<(u8, NormRect)>) {
+            match n {
+                Node::Leaf(slot) => out.push((*slot, r)),
+                Node::Split { axis, ratio, first, second } => match axis {
+                    Axis::Vertical => {
+                        let cut = r.left as u32 + (r.right - r.left) as u32 * *ratio as u32 / BASIS;
+                        let cut = cut as u16;
+                        walk(first, NormRect { right: cut, ..r }, out);
+                        walk(second, NormRect { left: cut, ..r }, out);
+                    }
+                    Axis::Horizontal => {
+                        let cut = r.top as u32 + (r.bottom - r.top) as u32 * *ratio as u32 / BASIS;
+                        let cut = cut as u16;
+                        walk(first, NormRect { bottom: cut, ..r }, out);
+                        walk(second, NormRect { top: cut, ..r }, out);
+                    }
+                },
+            }
+        }
+        let mut out = Vec::with_capacity(self.pane_count());
+        walk(&self.root, NormRect { left: 0, top: 0, right: BASIS as u16, bottom: BASIS as u16 }, &mut out);
+        out
+    }
+
+    /// Pixel rectangles at the current client size. Returns None when a leaf would fall below its minimum size.
+    pub(crate) fn pixel_rects(&self, width: i32, height: i32, min_width: i32, min_height: i32) -> Option<Vec<(u8, PixelRect)>> {
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        let rects: Vec<(u8, PixelRect)> = self.normalized_rects().into_iter().map(|(slot, r)| {
+            let px = |v: u16, size: i32| (v as i64 * size as i64 / BASIS as i64) as i32;
+            (slot, PixelRect {
+                left: px(r.left, width), top: px(r.top, height),
+                right: px(r.right, width), bottom: px(r.bottom, height),
+            })
+        }).collect();
+        rects.iter().all(|(_, r)| r.right - r.left >= min_width && r.bottom - r.top >= min_height).then_some(rects)
+    }
+
+    /// Convert the legacy columns + per-column rows into the same visible arrangement as a split tree.
+    pub(crate) fn from_grid(heights: &[usize], colr: &[f64], rowr: &[Vec<f64>]) -> Option<Self> {
+        if heights.is_empty() || heights.len() != colr.len() || heights.iter().any(|&h| h == 0) || heights.iter().sum::<usize>() > MAX_PANES {
+            return None;
+        }
+        let weights = |given: Option<&[f64]>, n: usize| -> Vec<f64> {
+            given.filter(|v| v.len() == n && v.iter().all(|x| x.is_finite() && *x > 0.0))
+                .map(|v| v.to_vec()).unwrap_or_else(|| vec![1.0; n])
+        };
+        let ratio = |a: f64, sum: f64| -> u16 {
+            ((a / sum * BASIS as f64).round() as i64).clamp(1, BASIS as i64 - 1) as u16
+        };
+        let mut slots = 0u8;
+        let mut columns = Vec::with_capacity(heights.len());
+        for (c, &h) in heights.iter().enumerate() {
+            let row_weights = weights(rowr.get(c).map(Vec::as_slice), h);
+            let mut total: f64 = row_weights.iter().sum();
+            let mut tree = Node::Leaf(slots + h as u8 - 1);
+            for k in (0..h - 1).rev() {
+                let r = ratio(row_weights[k], total);
+                tree = Node::Split { axis: Axis::Horizontal, ratio: r, first: Box::new(Node::Leaf(slots + k as u8)), second: Box::new(tree) };
+                total -= row_weights[k];
+            }
+            columns.push(tree);
+            slots += h as u8;
+        }
+        let col_weights = weights(Some(colr), heights.len());
+        let mut total: f64 = col_weights.iter().sum();
+        let mut tree = columns.pop()?;
+        for k in (0..heights.len() - 1).rev() {
+            let r = ratio(col_weights[k], total);
+            tree = Node::Split { axis: Axis::Vertical, ratio: r, first: Box::new(columns.pop().unwrap()), second: Box::new(tree) };
+            total -= col_weights[k];
+        }
+        let result = Self { root: tree };
+        result.validate().then_some(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(slot: u8, rect: NormRect) -> (u8, NormRect) { (slot, rect) }
+
+    #[test]
+    fn split_tree_creates_t_junctions_without_gaps_or_overlap() {
+        let mut tree = LayoutTree::single(0).unwrap();
+        tree.split_leaf(0, 1, Axis::Vertical, 5_000).unwrap();
+        tree.split_leaf(1, 2, Axis::Horizontal, 4_000).unwrap();
+        assert_eq!(tree.normalized_rects(), vec![
+            r(0, NormRect { left: 0, top: 0, right: 5_000, bottom: 10_000 }),
+            r(1, NormRect { left: 5_000, top: 0, right: 10_000, bottom: 4_000 }),
+            r(2, NormRect { left: 5_000, top: 4_000, right: 10_000, bottom: 10_000 }),
+        ]);
+        assert!(tree.validate());
+    }
+
+    #[test]
+    fn resizing_a_split_moves_only_its_own_subtree() {
+        let mut tree = LayoutTree::single(0).unwrap();
+        tree.split_leaf(0, 1, Axis::Vertical, 5_000).unwrap();
+        tree.split_leaf(1, 2, Axis::Horizontal, 4_000).unwrap();
+        tree.set_ratio(&[], 6_000).unwrap();
+        let rects = tree.normalized_rects();
+        assert_eq!(rects[0].1.right, 6_000);
+        assert_eq!(rects[1].1.left, 6_000);
+        assert_eq!((rects[1].1.bottom, rects[2].1.top), (4_000, 4_000));
+    }
+
+    #[test]
+    fn collapsing_a_leaf_expands_its_sibling_and_swap_keeps_geometry() {
+        let mut tree = LayoutTree::single(0).unwrap();
+        tree.split_leaf(0, 1, Axis::Vertical, 4_000).unwrap();
+        tree.split_leaf(1, 2, Axis::Horizontal, 3_000).unwrap();
+        tree.swap_slots(0, 2).unwrap();
+        assert_eq!(tree.normalized_rects()[0].0, 2);
+        tree.remove_leaf(1).unwrap();
+        assert_eq!(tree.pane_count(), 2);
+        assert_eq!(tree.normalized_rects()[1].1, NormRect { left: 4_000, top: 0, right: 10_000, bottom: 10_000 });
+        assert!(tree.validate());
+    }
+
+    #[test]
+    fn old_grid_layout_converts_to_an_equivalent_split_tree() {
+        let tree = LayoutTree::from_grid(&[2, 1], &[0.4, 0.6], &[vec![0.25, 0.75], vec![1.0]]).unwrap();
+        let rects = tree.normalized_rects();
+        assert_eq!(rects, vec![
+            r(0, NormRect { left: 0, top: 0, right: 4_000, bottom: 2_500 }),
+            r(1, NormRect { left: 0, top: 2_500, right: 4_000, bottom: 10_000 }),
+            r(2, NormRect { left: 4_000, top: 0, right: 10_000, bottom: 10_000 }),
+        ]);
+    }
+
+    #[test]
+    fn pixel_layout_enforces_minimum_pane_size() {
+        let mut tree = LayoutTree::single(0).unwrap();
+        tree.split_leaf(0, 1, Axis::Vertical, 5_000).unwrap();
+        assert!(tree.pixel_rects(800, 600, 120, 120).is_some());
+        tree.set_ratio(&[], 1_000).unwrap();
+        assert!(tree.pixel_rects(800, 600, 120, 120).is_none());
+    }
+
+    #[test]
+    fn bad_slots_ratios_and_last_leaf_are_rejected() {
+        let mut tree = LayoutTree::single(0).unwrap();
+        assert_eq!(tree.split_leaf(0, 0, Axis::Vertical, 5_000), Err(TreeError::DuplicateSlot));
+        assert_eq!(tree.split_leaf(0, 1, Axis::Vertical, 0), Err(TreeError::InvalidRatio));
+        assert_eq!(tree.remove_leaf(0), Err(TreeError::CannotRemoveLastPane));
+        assert_eq!(tree.set_ratio(&[], 0), Err(TreeError::InvalidRatio));
+    }
+}
