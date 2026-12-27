@@ -277,6 +277,7 @@ pub(crate) struct PaneGeo {
     pub(crate) num: RECT,      // pane number (Ctrl+N); zero width when the pane is too narrow
     pub(crate) btn: [RECT; 4], // back, forward, up, open-in
     pub(crate) addr: RECT,
+    pub(crate) refresh: RECT, // Refresh (F5), immediately after the address pill
     pub(crate) filt: RECT,
     pub(crate) fav: RECT,
     pub(crate) tabs: RECT, // tab strip between the bar and the list; empty while tabs are off
@@ -314,21 +315,28 @@ pub(crate) fn pane_geo_at(w: i32, h: i32, dpi: i32, grow: i32, tabs: bool, wide:
     let nw = if open0 - s(4) - (pad + 3 * b + s(4) + nw) >= s(8) + s(6) + s(32) { nw } else { 0 };
     let x = pad + nw;
     let fw = if fw0 >= s(48) { fw0 } else { b }; // the filter folds to its icon slot (search icon / filter badge)
-    // the bar with the first k of forward, ⇄, ★, back gone: (back, forward, up, ⇄, filter, ★, address left, right)
+    // Narrow panes fold in this order: forward, ⇄, Refresh, ★, back. Up and the filter icon remain.
     let lay = |k: usize| {
         let on = |n: usize, wd: i32| if k > n { 0 } else { wd };
-        let back = r(x, on(3, b));
+        let back = r(x, on(4, b));
         let fwd = r(back.right, on(0, b));
         let up = r(fwd.right, b);
-        let fav = if k > 2 { r(w - pad, 0) } else { r(w - pad - b, b) };
-        let filt = r(if k > 2 { w - pad - fw } else { fav.left - gap - fw }, fw);
+        let fav = if k > 3 { r(w - pad, 0) } else { r(w - pad - b, b) };
+        let filt = r(if k > 3 { w - pad - fw } else { fav.left - gap - fw }, fw);
         let open = if k > 1 { r(filt.left - gap, 0) } else { r(filt.left - gap - b, b) };
-        let end = if k > 1 { filt.left } else { open.left } - s(4);
-        (back, fwd, up, open, filt, fav, up.right + s(4), end)
+        let refresh = if k > 2 {
+            r(filt.left - gap - b, 0)
+        } else if k > 1 {
+            r(filt.left - gap - b, b)
+        } else {
+            r(open.left - gap - b, b)
+        };
+        let end = if k > 2 { filt.left } else { refresh.left } - s(4);
+        (back, fwd, up, open, refresh, filt, fav, up.right + s(4), end)
     };
-    let k = (0..4).find(|&k| lay(k).7 - lay(k).6 >= s(48)).unwrap_or(4);
-    let (back, fwd, mut up, mut open, mut filt, mut fav, ax, end) = lay(k);
-    // the address goes under s(24); then, below any real pane, the filter icon and up if they no longer fit
+    let k = (0..6).find(|&k| lay(k).8 - lay(k).7 >= s(48)).unwrap_or(6);
+    let (back, fwd, mut up, mut open, mut refresh, mut filt, mut fav, ax, end) = lay(k);
+    // the address goes under s(24); then the filter icon and up if they no longer fit below a real pane
     let mut addr = if end - ax >= s(24) { r(ax, end - ax) } else { r(ax.min(filt.left), 0) };
     if filt.left < up.right {
         filt = r(w - pad, 0);
@@ -336,9 +344,10 @@ pub(crate) fn pane_geo_at(w: i32, h: i32, dpi: i32, grow: i32, tabs: bool, wide:
     if up.right > w - pad {
         up = r(up.left, 0);
     }
-    // a focused folded field spreads from the buttons on the left to the end (if that leaves a pill of its kind);
-    // what it covers goes for the while. Back, forward and up never move with the focus, so a click on one still
-    // lands as the edit loses focus
+    if refresh.left < up.right {
+        refresh = r(refresh.left, 0);
+    }
+    // A focused folded field spreads over the Refresh / ⇄ / ★ slots; the controls it covers hide for the while.
     let span = r(up.right + s(4), w - pad - up.right - s(4));
     let spread = match wide {
         Wide::Addr => (k > 0 || addr.right == addr.left) && span.right - span.left >= s(24),
@@ -347,12 +356,13 @@ pub(crate) fn pane_geo_at(w: i32, h: i32, dpi: i32, grow: i32, tabs: bool, wide:
     };
     if spread {
         (addr, filt) = if wide == Wide::Addr { (span, r(span.right, 0)) } else { (r(span.left, 0), span) };
-        (open, fav) = (r(open.left.max(span.left), 0), r(fav.left.max(span.left), 0));
+        (open, refresh, fav) = (r(open.left.max(span.left), 0), r(refresh.left.max(span.left), 0), r(fav.left.max(span.left), 0));
     }
     PaneGeo {
         num: r(pad, nw),
         btn: [back, fwd, up, open],
         addr,
+        refresh,
         filt,
         fav,
         tabs: RECT { left: s(2), top: bar, right: w - s(2), bottom: bar + strip },
@@ -584,6 +594,7 @@ mod tests {
         assert_eq!(pg.addr.bottom, 26);
         assert_eq!(pg.num, r(4, 4, 22, 26));
         assert_eq!(pg.btn[0], r(22, 4, 46, 26));
+        assert_eq!(pg.refresh, r(568, 4, 592, 26));
         assert_eq!(pg.fav, r(772, 4, 796, 26));
         assert_eq!(pg.tabs, r(2, 30, 798, 56));
         assert_eq!(pg.view, r(2, 56, 798, 398));
@@ -628,15 +639,15 @@ mod tests {
         let r = |l, t, rr, b| RECT { left: l, top: t, right: rr, bottom: b };
         let at = |w, dpi, wide| pane_geo_at(w, 300, dpi, 0, true, wide);
         let p = at(800, 96, Wide::No);
-        let row = |p: &PaneGeo| [p.num, p.btn[0], p.btn[1], p.btn[2], p.addr, p.btn[3], p.filt, p.fav];
+        let row = |p: &PaneGeo| [p.num, p.btn[0], p.btn[1], p.btn[2], p.addr, p.refresh, p.btn[3], p.filt, p.fav];
         let (t, b) = (4, 26);
-        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 590), (594, 618), (620, 770), (772, 796)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 564), (568, 592), (594, 618), (620, 770), (772, 796)].map(|(x0, x1)| r(x0, t, x1, b)));
         assert_eq!((p.tabs, p.view), (r(2, 30, 798, 56), r(2, 56, 798, 298)));
         let p = at(300, 96, Wide::No);
-        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 183), (187, 211), (213, 270), (272, 296)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 159), (163, 187), (189, 213), (215, 270), (272, 296)].map(|(x0, x1)| r(x0, t, x1, b)));
         let p = at(1200, 144, Wide::No);
         let (t, b) = (6, 39);
-        assert_eq!(row(&p), [(6, 33), (33, 69), (69, 105), (105, 141), (147, 885), (891, 927), (930, 1155), (1158, 1194)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(6, 33), (33, 69), (69, 105), (105, 141), (147, 849), (855, 891), (897, 933), (936, 1155), (1158, 1194)].map(|(x0, x1)| r(x0, t, x1, b)));
         assert_eq!((p.tabs, p.view), (r(3, 45, 1197, 84), r(3, 84, 1197, 297)));
 
         let on = |r: &RECT| r.right > r.left;
@@ -677,7 +688,7 @@ mod tests {
         }
         // 60 px: only up and the filter icon; Ctrl+L / Ctrl+F spread their field over the rest
         let p = at(60, 96, Wide::No);
-        assert_eq!(row(&p).map(|r| r.right - r.left), [0, 0, 0, 24, 0, 0, 24, 0]);
+        assert_eq!(row(&p).map(|r| r.right - r.left), [0, 0, 0, 24, 0, 0, 0, 24, 0]);
         assert_eq!((at(60, 96, Wide::Addr).addr.left, at(60, 96, Wide::Addr).addr.right), (32, 56));
         assert_eq!(at(60, 96, Wide::Filt).filt, p.filt); // no room for a pill: the icon slot stays
         let p = at(100, 96, Wide::Filt);
