@@ -1184,7 +1184,7 @@ mod tests {
         assert!(back.file.is_empty() && back.paths[0].is_empty() && back.paths[1].is_empty(), "{ini}");
         assert_eq!(back.recent, ["D:\\ok"]);
         // grid starting at pad: the old sidebar splitter is no longer a splitter
-        let g = Geo { w: 1000, h: 600, top: 34, bot: 576, pad: 8, gap: 8, side: 240, tree: false, gx: 8, xs: vec![(8, 992)], ys: vec![vec![(34, 576)]], zoom: false };
+        let g = Geo { w: 1000, h: 600, top: 34, bot: 576, pad: 8, gap: 8, side: 240, tree: false, gx: 8, xs: vec![(8, 992)], ys: vec![vec![(34, 576)]], tree_panes: vec![], tree_splits: vec![], freeform: false, zoom: false };
         assert!((240..264).all(|x| !matches!(hit(&g, x, 100), Some(Hit::Side))));
     }
 
@@ -4316,7 +4316,7 @@ mod tests { tr("in", "안") }
         let mk = |zoom| {
             let (top, bot, gx) = (34, 576, 256);
             let ys = h.iter().map(|&n| cells(top, bot - top, &vec![1.0 / n as f64; n], 8)).collect();
-            Geo { w: 1000, h: 600, top, bot, pad: 8, gap: 8, side: 240, tree: true, gx, xs: cells(gx, 1000 - 8 - gx, &[0.5, 0.5], 8), ys, zoom }
+            Geo { w: 1000, h: 600, top, bot, pad: 8, gap: 8, side: 240, tree: true, gx, xs: cells(gx, 1000 - 8 - gx, &[0.5, 0.5], 8), ys, tree_panes: vec![], tree_splits: vec![], freeform: false, zoom }
         };
         let g = mk(false);
         let (c0, c1) = (g.xs[0].1, g.xs[1].0);
