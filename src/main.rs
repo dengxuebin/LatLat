@@ -48,6 +48,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 mod ui_defs;
 mod session;
 mod geometry;
+mod layout_tree;
 mod state;
 mod fonts;
 mod draw;
