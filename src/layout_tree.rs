@@ -249,8 +249,9 @@ impl LayoutTree {
             }
             fn number(&mut self) -> Option<u16> {
                 let start = self.at;
-                while self.bytes.get(self.at).is_some_and(u8::is_ascii_digit) { self.at += 1; }
-                (self.at > start).then(|| std::str::from_utf8(&self.bytes[start..self.at]).ok()?.parse().ok()).flatten()
+                while self.bytes.get(self.at).is_some_and(|b| b.is_ascii_digit()) { self.at += 1; }
+                if self.at == start { return None; }
+                std::str::from_utf8(&self.bytes[start..self.at]).ok()?.parse().ok()
             }
             fn node(&mut self, depth: usize) -> Option<Node> {
                 if depth > MAX_DEPTH { return None; }
