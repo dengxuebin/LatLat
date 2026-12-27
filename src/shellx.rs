@@ -1047,7 +1047,7 @@ const DEF_PREV: &str = "LatLatPrevDefault";
 /// A (Default) LatLat may take: none, empty, Windows' own "none", or LatLat already. Anything else is another
 /// file manager's and is left alone.
 pub(crate) fn default_free(cur: Option<&str>) -> bool {
-    cur.map_or(true, |v| v.is_empty() || v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case(DEF_VERB))
+    cur.map_or(true, |v| v.is_empty() || v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("Grids") || v.eq_ignore_ascii_case(DEF_VERB))
 }
 
 /// The program a verb's command runs: `"C:\x\latlat.exe" --folder "%V\."` → `C:\x\latlat.exe`.
