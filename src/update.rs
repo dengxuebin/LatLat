@@ -729,7 +729,7 @@ mod tests {
         let sums = "95FCE1B33E8E46C8CFBCEE540C42BDCDF671F6F7786B976D5CA39531B0F18B4C  latlat-v0.6.5-x64.zip\n\
                     6979935f421be76172b5bc23339c07cc52912c03611c1c4e3dcdc797c57095e1 *latlat.exe\n";
         assert_eq!(sum_for(sums, "latlat-v0.6.5-x64.zip").as_deref(), Some("95fce1b33e8e46c8cfbcee540c42bdcdf671f6f7786b976d5ca39531b0f18b4c"));
-        assert_eq!(sum_for(sums, "GRIDS.EXE").as_deref(), Some("6979935f421be76172b5bc23339c07cc52912c03611c1c4e3dcdc797c57095e1"));
+        assert_eq!(sum_for(sums, "LATLAT.EXE").as_deref(), Some("6979935f421be76172b5bc23339c07cc52912c03611c1c4e3dcdc797c57095e1"));
         assert_eq!((sum_for(sums, "grids.ex"), sum_for("abc  latlat.exe", "latlat.exe")), (None, None));
         assert_eq!(sha256_hex(b"abc").as_deref(), Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
 
