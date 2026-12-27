@@ -201,6 +201,26 @@ impl Session {
         self.heights.iter().sum()
     }
 
+    /// The saved freeform tree, or an equivalent tree converted from the legacy columns/rows.
+    /// The conversion is read-only: opening an old session does not rewrite its file until the next save.
+    pub(crate) fn effective_tree(&self) -> layout_tree::LayoutTree {
+        self.layout_tree
+            .as_ref()
+            .filter(|tree| tree.validate() && tree.pane_count() == self.panes())
+            .cloned()
+            .or_else(|| layout_tree::LayoutTree::from_grid(&self.heights, &self.colr, &self.rowr))
+            .unwrap_or_else(|| layout_tree::LayoutTree::single(0).expect("slot zero is valid"))
+    }
+
+    /// Stores a validated freeform tree only when it accounts for every active pane exactly once.
+    pub(crate) fn set_tree(&mut self, tree: layout_tree::LayoutTree) -> Result<(), layout_tree::TreeError> {
+        if !tree.validate() || tree.pane_count() != self.panes() {
+            return Err(layout_tree::TreeError::InvalidTree);
+        }
+        self.layout_tree = Some(tree);
+        Ok(())
+    }
+
     /// New layout with even splits.
     pub(crate) fn set_heights(&mut self, h: Vec<usize>) {
         self.colr = even(h.len());
