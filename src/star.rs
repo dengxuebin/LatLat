@@ -5,14 +5,14 @@ use std::os::windows::process::CommandExt;
 use std::sync::atomic::AtomicU8;
 
 pub(crate) const WM_STAR: u32 = WM_APP + 3211; // wParam: 1 starred, 0 couldn't (the page opens instead)
-const REPO_PATH: &str = "user/starred/efww/grids";
+const REPO_PATH: &str = "user/starred/dengxuebin/LatLat";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 // 0 not known, 1 not starred (or no gh), 2 starred
 static STARRED: AtomicU8 = AtomicU8::new(0);
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// gh.exe's full path in System32, Windows or PATH's absolute folders (as the address bar looks up a command).
-/// Never the bare name: Command::new("gh") tries Grids' own folder first, so a gh.exe dropped next to it would run.
+/// Never the bare name: Command::new("gh") tries LatLat' own folder first, so a gh.exe dropped next to it would run.
 pub(crate) fn gh_path(sys_root: &str, path_var: &str, is_file: impl Fn(&Path) -> bool) -> Option<String> {
     find_prog("gh.exe", &prog_dirs(sys_root, path_var), &[], is_file)
 }
@@ -55,7 +55,7 @@ pub(crate) unsafe fn star_clicked(main: HWND) {
     if BUSY.swap(true, Ordering::Relaxed) {
         return;
     }
-    set_note(tr("Starring Grids on GitHub…", "GitHub에 별 주는 중…").into());
+    set_note(tr("Starring LatLat on GitHub…", "GitHub에 별 주는 중…").into());
     let main = main.0 as isize;
     std::thread::spawn(move || {
         let ok = gh(&["api", "-X", "PUT", REPO_PATH]);
@@ -68,7 +68,7 @@ pub(crate) unsafe fn star_msg(ok: bool) {
     BUSY.store(false, Ordering::Relaxed);
     if ok {
         STARRED.store(2, Ordering::Relaxed);
-        set_note(tr("★ Starred Grids on GitHub. Thank you!", "★ GitHub에 별을 줬어요. 고마워요!").into());
+        set_note(tr("★ Starred LatLat on GitHub. Thank you!", "★ GitHub에 별을 줬어요. 고마워요!").into());
     } else {
         set_note(tr("Opening the GitHub page: press ★ Star there", "GitHub 페이지를 엽니다: 오른쪽 위 ★ Star를 눌러 주세요").into());
         ShellExecuteW(None, w!("open"), &HSTRING::from(HOME), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);

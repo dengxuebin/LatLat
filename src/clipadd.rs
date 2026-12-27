@@ -5,7 +5,7 @@ use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
 // ⇄ menu "Add the selected items to the clipboard": the pane's selection joins the files already copied, so
 // files from several panes go to a mail, a chat or one folder with a single Ctrl+V.
 // After Directory Opus' "Clipboard ADD". The clipboard gets a plain file list (CF_HDROP) marked as a copy,
-// the same form Total Commander puts there; Grids' own Ctrl+V and Explorer both paste it.
+// the same form Total Commander puts there; LatLat' own Ctrl+V and Explorer both paste it.
 
 pub(crate) const ID_CLIPADD: usize = 1149; // ⇄ menu (1148 is the view menu's ID_DEFOPEN)
 

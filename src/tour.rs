@@ -3,7 +3,7 @@ use std::cell::Cell;
 use windows::Win32::UI::Controls::ODS_FOCUS;
 
 // ---------- getting started tour: five bubbles pointing at the real buttons ----------
-// Shown once on a new install (no grids.ini, no folder or session given), and from the View menu any time.
+// Shown once on a new install (no latlat.ini, no folder or session given), and from the View menu any time.
 // Like the shortcut list it is an owned tool window that closes when it loses activation: a click elsewhere
 // still lands where it was aimed, the tour just goes.
 
@@ -282,7 +282,7 @@ pub(crate) unsafe fn open_tour() {
     let bold = CreateFontIndirectW(&LOGFONTW { lfWeight: 600, ..lf });
     let prev = GetFocus();
     let title = HSTRING::from(tr("Getting started tour", "처음 사용 안내"));
-    let Ok(p) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("GridsTour"), &title, WS_POPUP | WS_CLIPCHILDREN, 0, 0, 0, 0, Some(main), None, None, None) else {
+    let Ok(p) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("LatLatTour"), &title, WS_POPUP | WS_CLIPCHILDREN, 0, 0, 0, 0, Some(main), None, None, None) else {
         _ = DeleteObject(bold.into());
         return;
     };

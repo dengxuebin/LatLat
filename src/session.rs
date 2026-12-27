@@ -1,6 +1,6 @@
 use crate::*;
 
-// ---------- session (grids.ini next to the exe; named sessions are the same format as .grids) ----------
+// ---------- session (latlat.ini next to the exe; named sessions are the same format as .grids) ----------
 
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) struct Session {
@@ -22,18 +22,18 @@ pub(crate) struct Session {
     pub(crate) dblup: bool,            // double-click on empty space goes to the parent folder
     pub(crate) tree: bool,             // folder tree shown (side keeps its width while hidden)
     pub(crate) tree_quick: bool,       // Explorer's Quick access (its pinned folders) as the tree's first root
-    pub(crate) hotkey: bool,          // Win+Alt+E brings Grids to the front, app-wide (not part of a layout)
-    pub(crate) dlgjump: bool,          // Ctrl+Alt+G in other apps' file dialogs lists Grids' folders (dialog_jump.rs)
-    pub(crate) bring_here: bool,       // called (Win+Alt+E, the icon, a second start) from another virtual desktop: Grids moves there, app-wide
-    pub(crate) to_mouse: bool,         // Win+Alt+E with the mouse on another monitor: Grids moves to that one (window_ui.rs), app-wide
-    pub(crate) tray: bool,             // minimized, Grids leaves the taskbar for a notification area icon (tray.rs), app-wide
+    pub(crate) hotkey: bool,          // Win+Alt+E brings LatLat to the front, app-wide (not part of a layout)
+    pub(crate) dlgjump: bool,          // Ctrl+Alt+G in other apps' file dialogs lists LatLat' folders (dialog_jump.rs)
+    pub(crate) bring_here: bool,       // called (Win+Alt+E, the icon, a second start) from another virtual desktop: LatLat moves there, app-wide
+    pub(crate) to_mouse: bool,         // Win+Alt+E with the mouse on another monitor: LatLat moves to that one (window_ui.rs), app-wide
+    pub(crate) tray: bool,             // minimized, LatLat leaves the taskbar for a notification area icon (tray.rs), app-wide
     pub(crate) file: String,          // named session (.grids) the layout was last loaded from / saved to
     pub(crate) favs: Vec<String>,      // favourite folders (parsing names), app-wide
     pub(crate) recent: Vec<String>,    // recently visited folders from every pane, newest first, app-wide
     pub(crate) ko: bool,               // Korean UI
     pub(crate) cols: Vec<String>,      // per pane: columns and sort of its view (cols_text)
     pub(crate) tints: Vec<u8>,         // per pane: colour label, 0 = none, 1..=6 = selection colour preset (this theme's)
-    pub(crate) order: Vec<u8>,         // slot i shows the pane slot order[i] held when the session was last saved / loaded; empty = as saved (grids.ini only)
+    pub(crate) order: Vec<u8>,         // slot i shows the pane slot order[i] held when the session was last saved / loaded; empty = as saved (latlat.ini only)
     pub(crate) tabs_on: bool,          // tab strips shown (View menu), app-wide; the tabs themselves are kept while off
     pub(crate) tabs: Vec<Vec<String>>, // per pane: its tabs' folders; the current one's entry is stale, paths[i] is the truth. <2 = no tabs
     pub(crate) tab: Vec<usize>,        // per pane: current tab
@@ -184,7 +184,7 @@ impl Session {
         accent_pick(hc, self.accent_sys.then(|| sys_accent(self.dark)).flatten(), self.accent_saved())
     }
 
-    // The theme's own selection colour, as in grids.ini (menu ticks, the colour picker's start).
+    // The theme's own selection colour, as in latlat.ini (menu ticks, the colour picker's start).
     pub(crate) fn accent_saved(&self) -> u32 {
         if self.dark {
             self.accent_dark
@@ -266,7 +266,7 @@ impl Session {
                 "session" => s.file = v.trim().to_string(),
                 "fav" if !v.trim().is_empty() => s.favs.push(v.trim().to_string()),
                 "rename_preset" if !v.trim().is_empty() => s.rn_presets.push(v.trim().to_string()),
-                // older Grids skip it (no p/v/c/t slot key); anything but a full permutation is ignored
+                // older LatLat skip it (no p/v/c/t slot key); anything but a full permutation is ignored
                 "order" => {
                     let o: Vec<u8> = nums(v);
                     let mut sorted = o.clone();
@@ -322,7 +322,7 @@ impl Session {
         let rowr = self.rowr.iter().map(|r| join(r)).collect::<Vec<_>>().join("|");
         o += &format!("side={}\n", self.side);
         if self.side_dpi != 0 {
-            o += &format!("side_dpi={}\n", self.side_dpi); // older Grids skip the key
+            o += &format!("side_dpi={}\n", self.side_dpi); // older LatLat skip the key
         }
         o += &format!("cols={}\n", join(&self.heights));
         o += &format!("colr={}\nrowr={rowr}\nactive={}\n", join(&self.colr), self.active);
@@ -589,7 +589,7 @@ pub(crate) fn side_at(side: i32, from: i32, to: i32) -> i32 {
     v.clamp(i32::MIN as i64, i32::MAX as i64) as i32
 }
 
-/// The DPI grids.ini's tree width was saved at: its side_dpi=, else (an older ini) the DPI of the monitor its last
+/// The DPI latlat.ini's tree width was saved at: its side_dpi=, else (an older ini) the DPI of the monitor its last
 /// window position lies on (`win_dpi`), else not known.
 pub(crate) fn side_from(side_dpi: i32, win_dpi: Option<i32>) -> Option<i32> {
     let ok = |d: i32| (48..=960).contains(&d);
@@ -825,7 +825,7 @@ pub(crate) fn same_dir(a: &str, b: &str) -> bool {
 
 pub(crate) fn is_session_file(p: &Path) -> bool {
     // .qdr: sessions saved before the rename
-    p.extension().is_some_and(|x| x.eq_ignore_ascii_case("grids") || x.eq_ignore_ascii_case("qdr"))
+    p.extension().is_some_and(|x| x.eq_ignore_ascii_case("latlat") || x.eq_ignore_ascii_case("grids") || x.eq_ignore_ascii_case("qdr"))
 }
 
 // A lone session-file argument means "load this session".
@@ -836,7 +836,7 @@ pub(crate) fn session_arg(args: &[String]) -> Option<&str> {
     }
 }
 
-// `grids.exe A B C` opens the paths in pane order, growing the grid if needed.
+// `latlat.exe A B C` opens the paths in pane order, growing the grid if needed.
 pub(crate) fn apply_args(s: &mut Session, args: Vec<String>) {
     if args.is_empty() {
         return;
@@ -853,7 +853,7 @@ pub(crate) fn apply_args(s: &mut Session, args: Vec<String>) {
 }
 
 // The first start's command line. A lone session file brings its layout and becomes the file Ctrl+S saves to,
-// as when a running Grids is handed one (load_session_file). One that can't be read changes nothing: false.
+// as when a running LatLat is handed one (load_session_file). One that can't be read changes nothing: false.
 pub(crate) fn startup_args(s: &mut Session, mut args: Vec<String>, read: impl Fn(&str) -> Option<String>) -> bool {
     let folders = take_folder_flag(&mut args); // a jump-list folder link: folders only, even one named like a session file
     if let Some(f) = session_arg(&args).filter(|_| !folders) {
@@ -874,13 +874,13 @@ pub(crate) fn theme_target(follow: bool, sys: Option<bool>, cur: bool) -> Option
 }
 
 pub(crate) fn ini_path() -> PathBuf {
-    std::env::current_exe().unwrap_or_default().with_file_name("grids.ini")
+    std::env::current_exe().unwrap_or_default().with_file_name("latlat.ini")
 }
 
-// grids.ini in `dir`, else qdir.ini (settings from before the rename), else None for defaults.
-// Only "not there" falls through: a locked or unreadable grids.ini is an error, so it is never replaced by defaults.
+// Prefer latlat.ini; if absent, read legacy grids.ini, then qdir.ini. The legacy file is never moved or deleted.
+// Only "not there" falls through: a locked or unreadable settings file is an error, never silently treated as defaults.
 pub(crate) fn load_ini(dir: &Path) -> std::io::Result<Option<String>> {
-    for name in ["grids.ini", "qdir.ini"] {
+    for name in ["latlat.ini", "grids.ini", "qdir.ini"] {
         match std::fs::read(dir.join(name)) {
             Ok(b) => return Ok(Some(String::from_utf8_lossy(&b).into_owned())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -891,8 +891,8 @@ pub(crate) fn load_ini(dir: &Path) -> std::io::Result<Option<String>> {
 }
 
 // Write next to `path` and swap it in, so a cut-off write never leaves half an ini; on failure the old file stays.
-// On failure it tells whether grids.ini.tmp itself could not be made (true: the folder takes no new file)
-// or a later step failed (false: writing it, or swapping it in while something holds grids.ini).
+// On failure it tells whether latlat.ini.tmp itself could not be made (true: the folder takes no new file)
+// or a later step failed (false: writing it, or swapping it in while something holds latlat.ini).
 pub(crate) fn write_ini(path: &Path, text: &str) -> std::result::Result<(), (bool, std::io::Error)> {
     use std::io::Write;
     let mut tmp = path.as_os_str().to_owned();
@@ -908,7 +908,7 @@ pub(crate) fn write_ini(path: &Path, text: &str) -> std::result::Result<(), (boo
     r.map_err(|e| (false, e))
 }
 
-// A named session (.grids) saved like grids.ini: written to "<name>.grids.tmp" and swapped in, so a full disk or a
+// A named session (.grids) saved like latlat.ini: written to "<name>.grids.tmp" and swapped in, so a full disk or a
 // drive that goes mid-write leaves the saved file as it was. Only when that folder takes no new file (nothing
 // written yet) is it written in place as before, so a file that may be changed in a folder that takes no new
 // ones still saves. On failure: true = the file that was there before is untouched (the swap way failed).
@@ -1078,7 +1078,7 @@ fn search_term(q: &str) -> Option<String> {
 
 // Title bar, taskbar and Alt+Tab follow the active pane's folder.
 pub(crate) fn window_title(disp: &str) -> String {
-    if disp.is_empty() { "Grids".into() } else { format!("{} - Grids", short_name(disp)) }
+    if disp.is_empty() { "LatLat".into() } else { format!("{} - LatLat", short_name(disp)) }
 }
 
 #[cfg(test)]
@@ -1187,7 +1187,7 @@ mod tests {
             bring_here: false,
             to_mouse: false,
             tray: true,
-            file: r"C:\Grids\sessions\일.grids".into(),
+            file: r"C:\LatLat\sessions\일.grids".into(),
             favs: strs(&[r"C:\Users\홍길동", r"\\nas\share"]),
             recent: strs(&[r"D:\a=b", r"C:\Temp"]),
             ko: true,
@@ -1254,7 +1254,7 @@ mod tests {
             "key_tips_seen=401234012",
             "ctrl_hints=0",
             "lang=ko",
-            r"session=C:\Grids\sessions\일.grids",
+            r"session=C:\LatLat\sessions\일.grids",
             "order=15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0",
             r"fav=C:\Users\홍길동",
             r"fav=\\nas\share",
@@ -1305,7 +1305,7 @@ mod tests {
         assert_eq!(Session::default().to_ini(), lines(&want));
     }
 
-    // One start as main.rs runs it: grids.ini read, the window made on the primary monitor (`made`), moved hidden to its
+    // One start as main.rs runs it: latlat.ini read, the window made on the primary monitor (`made`), moved hidden to its
     // saved monitor (`target`, WM_DPICHANGED when the DPI differs), then saved. `win_dpi`: the DPI under its old win=.
     fn start(ini: &str, win_dpi: Option<i32>, made: i32, target: i32) -> Session {
         let mut s = Session::parse(ini);
@@ -1401,8 +1401,8 @@ mod tests {
         assert!(s.ctrl_hints); // before ctrl_hints=: holding Ctrl shows the keycaps
         assert!(!s.tray); // before tray=: stays on the taskbar
         assert!(s.tree_quick); // before tree_quick=: Quick access shown atop the tree
-        assert!(s.bring_here); // before follow_desktop=: called, Grids comes to the desktop in use
-        assert!(s.to_mouse); // before follow_monitor=: Win+Alt+E brings Grids to the mouse's monitor
+        assert!(s.bring_here); // before follow_desktop=: called, LatLat comes to the desktop in use
+        assert!(s.to_mouse); // before follow_monitor=: Win+Alt+E brings LatLat to the mouse's monitor
     }
 
     #[test]
@@ -1614,7 +1614,7 @@ mod tests {
             ..ini.clone()
         };
 
-        // ① the session given becomes the save target; favourites, recent, window and theme stay grids.ini's
+        // ① the session given becomes the save target; favourites, recent, window and theme stay latlat.ini's
         let mut s = ini.clone();
         assert!(startup_args(&mut s, vec![work.clone()], read));
         assert_eq!(s, layout(&work));
@@ -1622,14 +1622,14 @@ mod tests {
         let base = startup_base(&s, read(&s.file).as_deref());
         assert!(!layout_differs(&s, &base) && !session_dirty(&s, Some(&base)));
 
-        // ⑥ the session grids.ini already points at: the same, panes back in their own slots
+        // ⑥ the session latlat.ini already points at: the same, panes back in their own slots
         let mut s = Session { file: work.clone(), ..ini.clone() };
         assert!(startup_args(&mut s, vec![work.clone()], read));
         assert_eq!(s, layout(&work));
         let base = startup_base(&s, read(&s.file).as_deref());
         assert!(!session_dirty(&s, Some(&base)));
 
-        // ③ unreadable (deleted, locked): grids.ini's state untouched, no session path as pane 1's folder
+        // ③ unreadable (deleted, locked): latlat.ini's state untouched, no session path as pane 1's folder
         let mut s = ini.clone();
         assert!(!startup_args(&mut s, strs(&[r"F:\s\gone.grids"]), read));
         assert_eq!(s, ini);
@@ -1648,7 +1648,7 @@ mod tests {
         let mut want = ini.clone();
         apply_args(&mut want, many);
         assert_eq!(s, want);
-        // no arguments: grids.ini as it is
+        // no arguments: latlat.ini as it is
         let mut s = ini.clone();
         assert!(startup_args(&mut s, Vec::new(), |_| unreachable!()));
         assert_eq!(s, ini);

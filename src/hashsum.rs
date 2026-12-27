@@ -257,7 +257,7 @@ static QUEUE: OnceLock<Mutex<std::sync::mpsc::Sender<Req>>> = OnceLock::new();
 fn submit(req: Req) -> bool {
     let tx = QUEUE.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<Req>();
-        _ = std::thread::Builder::new().name("grids-hash".into()).spawn(move || {
+        _ = std::thread::Builder::new().name("latlat-hash".into()).spawn(move || {
             for (main, gen, paths) in rx {
                 if HASH_GEN.load(Ordering::Relaxed) == gen {
                     worker(main, gen, paths);
@@ -447,7 +447,7 @@ unsafe fn show_result(h: HWND, paths: &[String], rows: &[Got], clip: &str, held:
     }
     let lines = copy_lines(&names, rows);
     let n = rows.iter().filter(|g| matches!(g, Got::Sum(_))).count();
-    let (title, head_h, body_h) = (HSTRING::from("Grids — SHA-256"), HSTRING::from(head.as_str()), HSTRING::from(body.join("\n")));
+    let (title, head_h, body_h) = (HSTRING::from("LatLat — SHA-256"), HSTRING::from(head.as_str()), HSTRING::from(body.join("\n")));
     let label = HSTRING::from(tr("Copy", "복사"));
     let button = [TASKDIALOG_BUTTON { nButtonID: BTN_COPY, pszButtonText: PCWSTR(label.as_ptr()) }];
     let good = ms.iter().all(|m| matches!(m, Mark::Same | Mark::Plain)) && n == rows.len() && held.is_none();
@@ -564,7 +564,7 @@ mod tests {
             let hidden = || CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, None, None).unwrap();
             let (main, pane) = (hidden(), hidden());
             let old = app(|a| std::mem::replace(&mut a.main, main));
-            let file = std::env::temp_dir().join(format!("grids-hash-test-{}.txt", std::process::id()));
+            let file = std::env::temp_dir().join(format!("latlat-hash-test-{}.txt", std::process::id()));
             std::fs::write(&file, b"abc").unwrap();
             assert!(hash_busy().is_none());
             hash_pick(Ok(vec![file.to_string_lossy().into_owned()]));

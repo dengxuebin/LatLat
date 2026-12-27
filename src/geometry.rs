@@ -100,7 +100,7 @@ pub(crate) fn normal_to_monitor(saved: RECT, from: MonArea, to: MonArea) -> RECT
     placed_rect(to_monitor(screen, from.work, to.work, from.dpi, to.dpi), to.mon, to.work)
 }
 
-// ---------- window place per monitor setup (grids.ini win_at=) ----------
+// ---------- window place per monitor setup (latlat.ini win_at=) ----------
 
 /// Monitor setups remembered, newest first; one pushed out falls back to win=.
 pub(crate) const WIN_PLACES: usize = 4;

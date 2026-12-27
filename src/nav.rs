@@ -341,7 +341,7 @@ pub(crate) unsafe fn shell_tick(h: HWND) {
     let tabs: Vec<Vec<String>> = tabs.iter().map(|t| t.iter().map(moved).collect()).collect();
     let closed: Vec<ClosedTab> = closed.into_iter().map(|c| ClosedTab { path: moved(&c.path), ..c }).collect();
     let (recent, _) = follow_list(&recent, &changes, moved_on_disk);
-    // favourites change only when one took a new name: a case-only duplicate typed into grids.ini stays otherwise
+    // favourites change only when one took a new name: a case-only duplicate typed into latlat.ini stays otherwise
     let favs = Some(follow_list(&favs, &changes, moved_on_disk)).filter(|f| f.1).map(|f| f.0);
     // written back from the same snapshot with no message in between, so an added or removed favourite isn't lost
     let fav_moved = favs.is_some();
@@ -542,7 +542,7 @@ pub(crate) unsafe fn browse(i: usize, flags: u32) -> bool {
 
 // ---------- faint ← / → / ↑ ----------
 // Like Explorer, browsers and Finder, a pane's back / forward / up button with nowhere to go is drawn faint (draw.rs);
-// clicking it still just does nothing. Grids counts the steps itself from its own events: every move goes through
+// clicking it still just does nothing. LatLat counts the steps itself from its own events: every move goes through
 // OnNavigationPending (kind from browse(), else a new folder) and OnNavigationComplete (on_nav).
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -630,7 +630,7 @@ pub(crate) unsafe fn focus_view(i: usize) {
     }
 }
 
-// Grids going to the back (another app, a popup, minimize): remember which of its controls had focus.
+// LatLat going to the back (another app, a popup, minimize): remember which of its controls had focus.
 pub(crate) unsafe fn keep_focus(main: HWND) {
     let f = GetFocus();
     if IsChild(main, f).as_bool() {
@@ -659,7 +659,7 @@ pub(crate) unsafe fn restore_focus() {
         focus_view(i);
     }
     if GetFocus().is_invalid() {
-        _ = SetFocus(Some(main)); // as before: keys reach Grids, not WM_SYSKEYDOWN
+        _ = SetFocus(Some(main)); // as before: keys reach LatLat, not WM_SYSKEYDOWN
     }
 }
 
@@ -868,7 +868,7 @@ pub(crate) const M_LIST_N: (&str, &str) = ("Copy the &list of {n} selected items
 pub(crate) const M_LIST: (&str, &str) = ("Copy this folder's file &list as a table (for Excel)", "이 폴더 파일 목록을 표로 복사(&L) (엑셀용)");
 pub(crate) const M_CLIPADD_N: (&str, &str) = ("&Add {n} selected items to the clipboard", "선택한 {n}개를 클립보드에 더하기(&A)");
 pub(crate) const M_CLIPADD: (&str, &str) = ("&Add the selected items to the clipboard", "선택한 항목을 클립보드에 더하기(&A)");
-// "(with the selection)" only when it goes along: something selected and folders not set to open in Grids
+// "(with the selection)" only when it goes along: something selected and folders not set to open in LatLat
 pub(crate) const M_EXPLORER_SEL: (&str, &str) = ("Open in E&xplorer (with the selection)", "탐색기에서 열기(&X) (선택 그대로)");
 pub(crate) const M_EXPLORER: (&str, &str) = ("Open in E&xplorer", "탐색기에서 열기(&X)");
 pub(crate) const M_RESTORE: (&str, &str) = ("Res&tore the earlier selection ({n})  (Num/)", "이전 선택 {n}개 되살리기(&T)  (Num/)");
@@ -2110,7 +2110,7 @@ impl IServiceProvider_Impl for Host_Impl {
 
 impl ICommDlgBrowser_Impl for Host_Impl {
     fn OnDefaultCommand(&self, sv: Ref<IShellView>) -> Result<()> {
-        // Folders set to open in Grids: the default verb would start grids.exe to hand the folder back to this
+        // Folders set to open in LatLat: the default verb would start latlat.exe to hand the folder back to this
         // window, so one selected folder opens right here, as before. Anything else: the view's default action.
         // Ctrl/Shift held: the view's own variant (new window etc.) as before, not this pane.
         unsafe {
@@ -2224,7 +2224,7 @@ unsafe fn prefer_link(data: &IDataObject) {
 
 // A drag passed on to one folder's shell drop target at a time. Its target is made once on entering that folder
 // (a lost share can take seconds), left before another is entered, and let go on leave or drop.
-// Never called inside app(): the shell's dialogs run messages that come back into Grids.
+// Never called inside app(): the shell's dialogs run messages that come back into LatLat.
 #[derive(Default)]
 pub(crate) struct Relay {
     data: RefCell<Option<IDataObject>>,                // DragOver brings none: kept from DragEnter for the next folder

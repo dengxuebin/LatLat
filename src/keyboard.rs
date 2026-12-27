@@ -393,7 +393,7 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
     true
 }
 
-// Where a key goes (Grids' own action, a box's, or the shell view's), as key() then does it. The arms' order is the
+// Where a key goes (LatLat' own action, a box's, or the shell view's), as key() then does it. The arms' order is the
 // behaviour: Ctrl+Shift+F before Ctrl+F, the filter's Alt+↓ before the list's, F5 before Ctrl+F5 ... (key_routes test).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum KeyRoute {
@@ -597,7 +597,7 @@ pub(crate) fn focus_ring(pos: usize, back: bool, tree: bool) -> usize {
     ring[(k + if back { n - 1 } else { 1 }) % n]
 }
 
-// Keys Grids handles itself (Ctrl+Tab, F6, ...) only sync the tree; tree keys (arrows, typing) still navigate.
+// Keys LatLat handles itself (Ctrl+Tab, F6, ...) only sync the tree; tree keys (arrows, typing) still navigate.
 // A key anywhere else drops a mark left over from a tree click that changed nothing (expanding, re-clicking).
 pub(crate) fn tree_input_after(_prev: bool, in_tree: bool, used: bool) -> bool {
     !used && in_tree
@@ -723,7 +723,7 @@ unsafe fn sticky_keys() -> bool {
 }
 
 // TIMER_CTRL_HINT: after the wait the keycaps show if Ctrl alone is still down, the pointer stayed put (no Ctrl+drag
-// or Ctrl+click on its way), Grids itself is in front (no switcher, Everything, shortcut list, preview) and no menu,
+// or Ctrl+click on its way), LatLat itself is in front (no switcher, Everything, shortcut list, preview) and no menu,
 // drag or resize runs; then the same check every HINT_WATCH_MS hides them as soon as one fails, as a Ctrl let go
 // inside a menu's loop or in another app never reaches pre_translate.
 pub(crate) unsafe fn ctrl_hint_tick(main: HWND) {
@@ -815,7 +815,7 @@ unsafe fn show_ctrl_hints(main: HWND) -> bool {
     let mut w = HINT_WND.get();
     if w.is_invalid() {
         let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let Ok(made) = CreateWindowExW(ex, w!("GridsBar"), w!(""), WS_POPUP, 0, 0, 0, 0, Some(main), None, None, None) else { return false };
+        let Ok(made) = CreateWindowExW(ex, w!("LatLatBar"), w!(""), WS_POPUP, 0, 0, 0, 0, Some(main), None, None, None) else { return false };
         w = made;
         HINT_WND.set(made);
     }

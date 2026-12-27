@@ -24,7 +24,7 @@ pub(crate) const FILTER_TIP: (&str, &str) = ("Name filter (Ctrl+F) · icon or Al
 pub(crate) unsafe fn create_pane(i: usize) -> Result<Pane> {
     let (main, font) = app(|a| (a.main, a.font));
     let style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN;
-    let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("GridsPane"), w!(""), style, 0, 0, 0, 0, Some(main), None, None, None)?;
+    let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("LatLatPane"), w!(""), style, 0, 0, 0, 0, Some(main), None, None, None)?;
     let (btn, plain) = (BS_OWNERDRAW as u32, WINDOW_EX_STYLE(0));
     for (id, name, tip) in PANE_TIPS {
         add_tip(child(h, w!("BUTTON"), PCWSTR(HSTRING::from(tr(name.0, name.1)).as_ptr()), btn, plain, id, font), tr(tip.0, tip.1));
@@ -957,7 +957,7 @@ pub(crate) fn shown_dark(saved: bool) -> bool {
     saved && !HC_ON.load(Ordering::Relaxed)
 }
 
-// Following Windows: switch if its setting differs from Grids' (the setting broadcast comes in bursts).
+// Following Windows: switch if its setting differs from LatLat' (the setting broadcast comes in bursts).
 // High contrast switching on or off, or another contrast theme, recolours too; turning it off brings the
 // saved theme back (and Windows light/dark, when followed).
 pub(crate) unsafe fn theme_sync() {

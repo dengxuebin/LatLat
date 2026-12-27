@@ -175,7 +175,7 @@ pub(crate) unsafe fn open_switcher() {
     let at = fit(RECT { left: x, top: y, right: x + g.w, bottom: y + g.h }, mi.rcWork);
     let prev = GetFocus();
     let style = WS_POPUP | WS_CLIPCHILDREN;
-    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("GridsSwitch"), w!(""), style, at.left, at.top, at.right - at.left, at.bottom - at.top, Some(main), None, None, None) else {
+    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("LatLatSwitch"), w!(""), style, at.left, at.top, at.right - at.left, at.bottom - at.top, Some(main), None, None, None) else {
         return;
     };
     let square = DWMWCP_DONOTROUND;

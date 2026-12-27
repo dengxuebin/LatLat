@@ -229,7 +229,7 @@ unsafe fn open_load_as(keys: bool, keep: Option<usize>) {
     // hidden until a screen reader has its role and name, so the first thing it reads is the list and its pick
     let style = WS_POPUP | WS_CLIPCHILDREN;
     let y = rc.bottom + 6 * dpi / 96;
-    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("GridsLoad"), w!(""), style, rc.left, y, g.w, g.h, Some(main), None, None, None) else {
+    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("LatLatLoad"), w!(""), style, rc.left, y, g.w, g.h, Some(main), None, None, None) else {
         return;
     };
     let square = DWMWCP_DONOTROUND;
@@ -318,7 +318,7 @@ pub(crate) fn session_stem_ok(input: &str) -> Option<String> {
     (!bad && !crate::rename_rules::reserved_name(s)).then(|| s.to_string())
 }
 
-// Renames a session file, keeping its extension (.grids, or .qdr from before the rename). Never replaces another
+// Renames a session file, keeping its extension (.latlat, .grids or .qdr from earlier versions). Never replaces another
 // file: without MOVEFILE_REPLACE_EXISTING the OS refuses a taken name; a case-only change goes through.
 pub(crate) fn rename_session(old: &Path, stem: &str) -> Result<PathBuf> {
     let ext = old.extension().unwrap_or_default().to_string_lossy();

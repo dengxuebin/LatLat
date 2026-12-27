@@ -4,7 +4,7 @@
 
 LatLat 是一个独立开发的 Windows 桌面文件管理器项目，源自 Grids。我们的方向是在保留 Windows Explorer 原生文件视图和文件操作体验的基础上，重点改进多窗格布局自由度、主题系统和工作区管理。
 
-> **项目状态：早期开发。** 当前仓库是 Grids 0.7.10 的导入基线。本文档更新了 LatLat 的项目定位，但程序运行时的名称、图标、设置路径和自动更新地址尚未完成迁移。
+> **项目状态：早期开发（0.1.0）。** 在 `latlat/identity-migration` 分支中，程序包名、EXE 名称、窗口类、单实例标识、Explorer 集成名称和自动更新源已切换到 LatLat。若程序旁边还没有 `latlat.ini`，LatLat 会尝试读取旧的 `grids.ini`；后续设置写入 `latlat.ini`，不会移动、覆盖或删除原文件。旧的 `.grids` 和 `.qdr` 会话文件仍可打开；新会话使用 `.latlat` 扩展名。当前程序图标仍暂时沿用 Grids，后续会替换为 LatLat 品牌图标。自由布局和完整主题系统仍在规划中。
 
 ## 项目目标
 
@@ -19,15 +19,16 @@ LatLat 是一个独立开发的 Windows 桌面文件管理器项目，源自 Gri
 ## 当前代码基线
 
 - 来源：[`efww/grids`](https://github.com/efww/grids)
-- 基线版本：Grids 0.7.10
+- 导入基线：Grids 0.7.10
 - 导入提交：[`68cf176`](https://github.com/efww/grids/commit/68cf1761539bbcd473d67cc10a74c395721f62f8)
+- LatLat 开发版本：`0.1.0`
 - 技术基底：Rust 与 Windows API，使用 Windows 原生 Explorer 视图。
 
 当前布局模型仍然是 Grids 的列优先结构，并非 LatLat 计划中的自由定位布局。
 
 ## 开发
 
-请参阅 [开发环境与 upstream 配置](docs/DEVELOPMENT.md)。其中说明了如何克隆 LatLat，以及如何将原始 Grids 仓库配置为本地 Git 的 `upstream` 远程。
+请参阅 [开发环境与 upstream 配置](docs/DEVELOPMENT.md)，其中说明了如何克隆 LatLat、配置原始 Grids 仓库为本地 Git `upstream`，以及如何构建 Windows 程序。
 
 ## 项目文档
 

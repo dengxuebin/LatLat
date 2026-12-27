@@ -687,7 +687,7 @@ pub(crate) unsafe fn kids_cancel() {
 }
 
 // WM_KIDS: the list is in. Shown only if it is still this request's, the pane still shows the same folder,
-// nothing is being resized, Grids is in front, and the '›' is still laid out (placed where it is now).
+// nothing is being resized, LatLat is in front, and the '›' is still laid out (placed where it is now).
 pub(crate) unsafe fn kids_show(h: HWND, id: usize) {
     if !app(|a| a.kids.as_ref().is_some_and(|k| k.owns(id, h))) {
         return;

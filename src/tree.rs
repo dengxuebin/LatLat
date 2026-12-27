@@ -169,7 +169,7 @@ unsafe fn real_item(si: &IShellItem) -> IShellItem {
 // (Programmatic selection doesn't navigate: OnSelectionChanged only follows user input.)
 pub(crate) unsafe fn sync_tree(item: &IShellItem) {
     let Some((t, main, th)) = app(|a| a.tree.clone().map(|t| (t, a.main, a.tree_hwnd))) else { return };
-    // Grids picks this selection itself: a mark left by a tree click that changed nothing must not navigate
+    // LatLat picks this selection itself: a mark left by a tree click that changed nothing must not navigate
     app(|a| a.tree_input = false);
     // a folder picked under Quick access opened by its real path: that row stays selected (and scrolled to),
     // rather than the selection jumping to the same folder on the Desktop side

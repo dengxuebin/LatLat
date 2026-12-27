@@ -18,17 +18,17 @@ LatLat is an independent Windows multi-pane file manager derived from the Grids 
 
 ## Stage 1 — Independent application identity
 
-**Status: Planned**
+**Status: In progress**
 
 Move from inherited Grids identity to a distinct LatLat application identity as one coordinated change.
 
-- [ ] Rename the Cargo package and generated executable to `latlat`.
-- [ ] Update the window class, single-instance mutex, IPC identifiers and other internal app identifiers.
-- [ ] Move application settings and data to LatLat-specific locations.
-- [ ] Provide a safe one-time migration path from existing Grids settings where appropriate; never overwrite or delete the original settings.
-- [ ] Update Explorer context-menu integration, startup registration, shortcuts and application metadata.
-- [ ] Point update checks and release downloads to `dengxuebin/LatLat`.
-- [ ] Update build scripts, CI workflows, archive names, checksums and release documentation.
+- [x] Rename the Cargo package and generated executable to `latlat` (version `0.1.0`).
+- [x] Update the window classes, single-instance namespace, IPC identifiers and user-facing app identity.
+- [x] Write application settings to `latlat.ini` beside the executable.
+- [x] Read legacy `grids.ini` as a fallback when `latlat.ini` is absent; leave the original file untouched.
+- [x] Update Explorer integration labels/registry keys, startup registration name, tray/taskbar identity and session shortcut labels. Existing Grids registry entries are intentionally not deleted.
+- [x] Point update checks and LatLat release asset naming to `dengxuebin/LatLat`.
+- [x] Update the local build script and Windows CI executable names; release publication still needs a dedicated workflow.
 - [ ] Replace the inherited application icon with LatLat branding.
 
 ## Stage 2 — Flexible pane layout system
@@ -76,4 +76,4 @@ The inherited Grids layout is columns-first: columns share full-height tracks, w
 
 LatLat will use its own three-part version sequence, beginning with `0.1.0` for the first LatLat-branded development release. Versions before `1.0.0` are pre-release development versions; `1.0.0` will indicate the first stable LatLat release.
 
-The imported baseline currently still identifies itself internally as Grids 0.7.10. The Cargo version, executable name and updater package naming will be changed together during Stage 1, rather than partially renaming them in this documentation-only bootstrap.
+The Rust package and generated binary are now named `latlat` at version `0.1.0`. New named sessions use `.latlat`; the reader continues to accept legacy `.grids` and `.qdr` sessions. The inherited application icon and a dedicated release-publication workflow remain to be completed.

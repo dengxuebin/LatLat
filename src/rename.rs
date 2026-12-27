@@ -431,7 +431,7 @@ unsafe fn layout(h: HWND) {
 // ---------- opening: the active pane's selection, or every file in its folder ----------
 
 // A FILETIME (UTC) as local [year, month, day, hour, minute, second]; [0; 6] if it can't be converted.
-// The one conversion for every date Grids shows (preview, Everything results, rename, table copy): each date
+// The one conversion for every date LatLat shows (preview, Everything results, rename, table copy): each date
 // gets the daylight-saving rule of its own day, as Explorer's Date modified column does. FileTimeToLocalFileTime
 // would apply today's offset to a date in the other season and be an hour off.
 pub(crate) fn local_date(ft: u64) -> [u16; 6] {
@@ -450,7 +450,7 @@ pub(crate) fn local_date_in(ft: u64, tz: Option<&TIME_ZONE_INFORMATION>) -> [u16
     [st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond]
 }
 
-// [2026, 3, 8, 1, 5, ..] -> "2026-03-08 01:05", the way every date in Grids is written.
+// [2026, 3, 8, 1, 5, ..] -> "2026-03-08 01:05", the way every date in LatLat is written.
 pub(crate) fn date_min(d: [u16; 6]) -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}", d[0], d[1], d[2], d[3], d[4])
 }
@@ -534,7 +534,7 @@ pub(crate) unsafe fn open_rename(i: usize) {
     let x = ((rc.left + rc.right - w) / 2).clamp(work.left, work.right - w);
     let y = ((rc.top + rc.bottom - ht) / 2).clamp(work.top, work.bottom - ht);
     let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_CLIPCHILDREN;
-    let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("GridsRename"), &title, style, x, y, w, ht, Some(main), None, None, None) else {
+    let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("LatLatRename"), &title, style, x, y, w, ht, Some(main), None, None, None) else {
         return;
     };
     rn(|r| r.h = h);
@@ -1066,7 +1066,7 @@ unsafe fn notify(dirs: &[String], moves: &[Move], items: &[(usize, Src)]) {
 }
 
 fn tmp_name(nonce: u128) -> impl Fn(usize) -> String {
-    move |k| format!("~grids-rename-{nonce}-{k}.tmp")
+    move |k| format!("~latlat-rename-{nonce}-{k}.tmp")
 }
 
 fn nonce() -> u128 {
@@ -1122,9 +1122,9 @@ unsafe fn do_undo(h: HWND) {
     start(h, Job::Undo(undo.clone()), undo.len(), undo);
 }
 
-// ---------- a batch runs on a worker thread: thousands of files on a share or a slow USB stick don't freeze Grids ----------
-// Like the copies (Busy, keep_job): the status line says files are moving, and closing Grids or a restart waits for
-// the batch, so it is never cut off half-way with ~grids-rename-….tmp names left behind.
+// ---------- a batch runs on a worker thread: thousands of files on a share or a slow USB stick don't freeze LatLat ----------
+// Like the copies (Busy, keep_job): the status line says files are moving, and closing LatLat or a restart waits for
+// the batch, so it is never cut off half-way with ~latlat-rename-….tmp names left behind.
 
 const WM_RENAMED: u32 = WM_APP + 55; // to the rename window: run wParam is over, its outcome is in DONE
 const TIMER_RUN: usize = 1; // the progress line, every 100 ms
@@ -1195,7 +1195,7 @@ fn progress_text(undo: bool, done: usize, total: usize, ko: bool) -> String {
 }
 
 // Dropped last on the worker, after a panic too: the window always hears the run is over and unlocks.
-// A window already gone (Grids closed meanwhile) makes the post fail, which is fine.
+// A window already gone (LatLat closed meanwhile) makes the post fail, which is fine.
 struct Post(isize, usize);
 
 impl Drop for Post {
@@ -1697,7 +1697,7 @@ pub(crate) extern "system" fn rename_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }
                 return LRESULT(0);
             }
-            // Esc, Close and Alt+F4 wait for a running batch (closing Grids doesn't: the batch finishes after it)
+            // Esc, Close and Alt+F4 wait for a running batch (closing LatLat doesn't: the batch finishes after it)
             WM_CLOSE if rn(|r| r.running.is_some()) => _ = MessageBeep(MB_ICONWARNING),
             WM_CLOSE => _ = DestroyWindow(h),
             WM_TIMER if wp.0 == TIMER_RUN => _ = InvalidateRect(Some(h), None, false),
@@ -1716,7 +1716,7 @@ pub(crate) extern "system" fn rename_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }
                 let pane = rn(|r| {
                     (r.h, r.focus) = (HWND::default(), HWND::default());
-                    r.running = None; // Grids is closing: the outcome has no window left to go to
+                    r.running = None; // LatLat is closing: the outcome has no window left to go to
                     (r.items, r.rows, r.existing) = (Vec::new(), Vec::new(), Vec::new());
                     r.pane
                 });

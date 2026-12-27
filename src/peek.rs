@@ -379,7 +379,7 @@ pub(crate) unsafe fn open_peek(i: usize) {
     _ = ClientToScreen(main, &mut pt);
     // shown below, once a screen reader has its name: the first focus already says what it is
     let style = WS_POPUP | WS_CLIPCHILDREN;
-    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("GridsPeek"), w!(""), style, pt.x, pt.y, w, h, Some(main), None, None, None) else {
+    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("LatLatPeek"), w!(""), style, pt.x, pt.y, w, h, Some(main), None, None, None) else {
         return;
     };
     let square = DWMWCP_DONOTROUND;
@@ -854,7 +854,7 @@ unsafe fn handler_stream(path: &str) -> Result<IStream> {
 }
 
 // Made where Explorer makes them (prevhost.exe, out of process), given the file as a stream when they take one.
-// Only there: a third-party handler is never loaded into Grids itself. If it can't start out of process,
+// Only there: a third-party handler is never loaded into LatLat itself. If it can't start out of process,
 // the popup keeps its "no preview" view.
 unsafe fn host_handler(h: HWND, clsid: &GUID, path: &str, area: RECT) -> Result<IPreviewHandler> {
     let ph: IPreviewHandler = CoCreateInstance(clsid, None, CLSCTX_LOCAL_SERVER)?;
@@ -920,7 +920,7 @@ unsafe fn start_handler(h: HWND, gen: usize) {
     let st = geo_of(h).stage;
     let (w, ht) = (st.right - st.left - 2, st.bottom - st.top - 2);
     let style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN;
-    let Ok(win) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("GridsPeekHost"), w!(""), style, st.left + 1, st.top + 1, w, ht, Some(h), None, None, None) else {
+    let Ok(win) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("LatLatPeekHost"), w!(""), style, st.left + 1, st.top + 1, w, ht, Some(h), None, None, None) else {
         return ask_again(true, false);
     };
     view(|v| v.host_win = Some(win));

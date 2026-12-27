@@ -78,7 +78,7 @@ pub(crate) unsafe fn open_match(i: usize, desel: bool) {
     let x = rc.left.min(work.right - g.w).max(work.left);
     let y = rc.top.min(work.bottom - g.h).max(work.top);
     let style = WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN;
-    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("GridsMatch"), w!(""), style, x, y, g.w, g.h, Some(main), None, None, None) else {
+    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("LatLatMatch"), w!(""), style, x, y, g.w, g.h, Some(main), None, None, None) else {
         return;
     };
     let square = DWMWCP_DONOTROUND;

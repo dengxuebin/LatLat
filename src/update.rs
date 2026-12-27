@@ -5,26 +5,26 @@ use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDL
 use windows::Win32::UI::Controls::{TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW};
 
 // ---------- updates: a blue "Update" button at the right of the toolbar when GitHub has a newer release ----------
-// A background thread asks for the latest release 5 s after start and then every 6 hours, and again when Grids
+// A background thread asks for the latest release 5 s after start and then every 6 hours, and again when LatLat
 // comes to the front an hour or more after the last look (only while "Check for updates" is on; off = no network at
 // all). Failures stay silent and are retried after 5 minutes, then 10, 20 ... up to the 6 hours. Clicking the
-// button asks once, then downloads the zip and SHA256SUMS.txt, checks the zip's SHA-256, takes grids.exe out of it,
-// swaps it in beside the running exe (which becomes grids.old.exe, removed on the next start) and restarts.
+// button asks once, then downloads the zip and SHA256SUMS.txt, checks the zip's SHA-256, takes latlat.exe out of it,
+// swaps it in beside the running exe (which becomes latlat.old.exe, removed on the next start) and restarts.
 // Anything going wrong changes nothing and offers the release page instead.
 //
-// Testing: GRIDS_UPDATE_FEED=<url> points the check at another "latest release" JSON (e.g. a local
+// Testing: LATLAT_UPDATE_FEED=<url> points the check at another "latest release" JSON (e.g. a local
 // `python -m http.server` serving a fake v9.9.9 release); the first check then comes after 3 s instead of 60, and
 // plain http to 127.0.0.1 / localhost is allowed. Without it only https to GitHub's release hosts is ever used
 // (url_ok): the SHA256SUMS come from the same release, so the transport and the host are what vouch for it.
 
-const FEED: &str = "https://api.github.com/repos/efww/grids/releases/latest";
+const FEED: &str = "https://api.github.com/repos/dengxuebin/LatLat/releases/latest";
 pub(crate) const WM_UPDATE: u32 = WM_APP + 3210; // wParam: 0 a release was found, 1 the new exe is ready, 2 that failed
 pub(crate) const UPDATE_BLUE: u32 = 0x0A6CD6; // white text reads at 5:1 on it, on both themes' toolbars
 const EXE_MAX: usize = 64 << 20;
-const EXE: &str = "grids.exe";
-const NEW_EXE: &str = "grids.new.exe";
+const EXE: &str = "latlat.exe";
+const NEW_EXE: &str = "latlat.new.exe";
 // where the replaced exe goes; the next free one when an earlier one is still locked (a quick second update)
-const OLD_EXES: [&str; 5] = ["grids.old.exe", "grids.old2.exe", "grids.old3.exe", "grids.old4.exe", "grids.old5.exe"];
+const OLD_EXES: [&str; 5] = ["latlat.old.exe", "latlat.old2.exe", "latlat.old3.exe", "latlat.old4.exe", "latlat.old5.exe"];
 const GITHUB_HOSTS: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,7 +39,7 @@ static FOUND: Mutex<Option<UpRelease>> = Mutex::new(None);
 static BUSY: AtomicBool = AtomicBool::new(false); // a download is running
 static FAIL: Mutex<Option<UpFail>> = Mutex::new(None);
 static WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new()); // turned on: look now
-static RESTART: OnceLock<PathBuf> = OnceLock::new(); // set once the new exe is in place: started when Grids exits
+static RESTART: OnceLock<PathBuf> = OnceLock::new(); // set once the new exe is in place: started when LatLat exits
 static LAST: Mutex<Option<Instant>> = Mutex::new(None); // when the thread last asked GitHub
 
 const FIRST_S: u64 = 5; // first look after start
@@ -54,7 +54,7 @@ pub(crate) enum UpFail {
     Damaged,
     NoWrite,
     Swap,
-    Taken, // grids.new.exe, or every grids.old*.exe name, is someone else's file
+    Taken, // latlat.new.exe, or every latlat.old*.exe name, is someone else's file
 }
 
 impl UpFail {
@@ -62,10 +62,10 @@ impl UpFail {
         match self {
             UpFail::Download => tr("the download failed", "내려받기 실패"),
             UpFail::Checksum => tr("the checksum did not match", "체크섬이 맞지 않음"),
-            UpFail::Damaged => tr("the package has no usable grids.exe", "패키지에 쓸 수 있는 grids.exe가 없음"),
-            UpFail::NoWrite => tr("Grids' folder can't be written to", "Grids 폴더에 쓸 수 없음"),
-            UpFail::Taken => tr("Grids' folder has grids.new.exe / grids.old*.exe files that Grids didn't make, delete or move them and try again", "Grids 폴더에 Grids가 만들지 않은 grids.new.exe·grids.old*.exe 파일이 있음, 그 파일을 직접 지우거나 옮긴 뒤 다시 해 보세요"),
-            UpFail::Swap => tr("the running grids.exe couldn't be replaced, try again after restarting Grids", "실행 중인 grids.exe를 바꿀 수 없음, Grids를 다시 시작한 뒤 해 보세요"),
+            UpFail::Damaged => tr("the package has no usable latlat.exe", "패키지에 쓸 수 있는 latlat.exe가 없음"),
+            UpFail::NoWrite => tr("LatLat' folder can't be written to", "LatLat 폴더에 쓸 수 없음"),
+            UpFail::Taken => tr("LatLat' folder has latlat.new.exe / latlat.old*.exe files that LatLat didn't make, delete or move them and try again", "LatLat 폴더에 LatLat가 만들지 않은 latlat.new.exe·latlat.old*.exe 파일이 있음, 그 파일을 직접 지우거나 옮긴 뒤 다시 해 보세요"),
+            UpFail::Swap => tr("the running latlat.exe couldn't be replaced, try again after restarting LatLat", "실행 중인 latlat.exe를 바꿀 수 없음, LatLat를 다시 시작한 뒤 해 보세요"),
         }
     }
 }
@@ -148,7 +148,7 @@ pub(crate) fn url_ok(url: &str, test: bool) -> bool {
 }
 
 /// The release in GitHub's latest-release JSON, when it is newer than `cur`, final, and carries both
-/// grids-v<ver>-x64.zip and SHA256SUMS.txt (asset names are the last part of their download URLs) at URLs url_ok
+/// latlat-v<ver>-x64.zip and SHA256SUMS.txt (asset names are the last part of their download URLs) at URLs url_ok
 /// takes; anything else is no update.
 pub(crate) fn pick_release(json: &str, cur: &str, test: bool) -> Option<UpRelease> {
     let flag = |k: &str| json_at(json, k, 0).is_some_and(|(_, r)| r.starts_with("true"));
@@ -167,7 +167,7 @@ pub(crate) fn pick_release(json: &str, cur: &str, test: bool) -> Option<UpReleas
 }
 
 pub(crate) fn zip_name(ver: &str) -> String {
-    format!("grids-v{ver}-x64.zip")
+    format!("latlat-v{ver}-x64.zip")
 }
 
 /// The SHA-256 (lowercase hex) SHA256SUMS.txt gives for `name` ("<hex>  name", or "<hex> *name" for binary mode).
@@ -185,7 +185,7 @@ pub(crate) fn sha256_hex(data: &[u8]) -> Option<String> {
     unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut out) }.is_ok().then(|| out.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Checks the downloaded zip against SHA256SUMS.txt and takes grids.exe out of it (checked too, when listed).
+/// Checks the downloaded zip against SHA256SUMS.txt and takes latlat.exe out of it (checked too, when listed).
 pub(crate) fn unpack(zip: &[u8], sums: &str, ver: &str) -> std::result::Result<Vec<u8>, UpFail> {
     let want = sum_for(sums, &zip_name(ver)).ok_or(UpFail::Checksum)?;
     if sha256_hex(zip).as_deref() != Some(want.as_str()) {
@@ -193,15 +193,15 @@ pub(crate) fn unpack(zip: &[u8], sums: &str, ver: &str) -> std::result::Result<V
     }
     let mut f = Cursor::new(zip);
     let es = zip_entries(&mut f).ok_or(UpFail::Damaged)?;
-    let e = zip_find(&es, "grids.exe").ok_or(UpFail::Damaged)?;
+    let e = zip_find(&es, "latlat.exe").ok_or(UpFail::Damaged)?;
     let exe = zip_read(&mut f, e, EXE_MAX).filter(|x| x.len() as u64 == e.size && x.starts_with(b"MZ")).ok_or(UpFail::Damaged)?;
-    match sum_for(sums, "grids.exe") {
+    match sum_for(sums, "latlat.exe") {
         Some(w) if sha256_hex(&exe).as_deref() != Some(w.as_str()) => Err(UpFail::Checksum),
         _ => Ok(exe),
     }
 }
 
-// The updater's own files are known by a record, not by their names: next to each grids.new.exe / grids.old*.exe it
+// The updater's own files are known by a record, not by their names: next to each latlat.new.exe / latlat.old*.exe it
 // writes, a <name>.sha256 with the file's SHA-256. Repair, tidy, fetch and swap only ever move, delete or overwrite a
 // file whose SHA-256 matches its record; a stray file that merely has one of these names is left alone, and new files
 // are only ever written to free names (never over an existing file).
@@ -263,16 +263,16 @@ pub(crate) fn clear(p: &Path) -> bool {
     !record_path(p).exists()
 }
 
-/// grids.new.exe (written and recorded by fetch) takes the running exe's place, which becomes grids.old.exe (or the
-/// next free grids.oldN.exe while an earlier one is still locked), recorded first. If the second rename fails the
+/// latlat.new.exe (written and recorded by fetch) takes the running exe's place, which becomes latlat.old.exe (or the
+/// next free latlat.oldN.exe while an earlier one is still locked), recorded first. If the second rename fails the
 /// first is undone; on any failure the running exe is back where it was and the new one is gone.
-/// A crash or power cut exactly between the two renames leaves grids.old.exe + grids.new.exe (both recorded) and no
-/// grids.exe: no rename pair can close that window. The next start of either file puts grids.exe back (repair_exe);
-/// until then there is no grids.exe to double-click, only those two.
+/// A crash or power cut exactly between the two renames leaves latlat.old.exe + latlat.new.exe (both recorded) and no
+/// latlat.exe: no rename pair can close that window. The next start of either file puts latlat.exe back (repair_exe);
+/// until then there is no latlat.exe to double-click, only those two.
 pub(crate) fn swap_exe(exe: &Path) -> std::io::Result<()> {
     let new = exe.with_file_name(NEW_EXE);
     let drop_new = || _ = clear(&new); // only the one fetch wrote and recorded
-    // the first name that is free or holds an own leftover; someone else's grids.oldN.exe is skipped, never deleted
+    // the first name that is free or holds an own leftover; someone else's latlat.oldN.exe is skipped, never deleted
     let Some(old) = OLD_EXES.iter().map(|n| exe.with_file_name(n)).find(|o| clear(o)) else {
         drop_new();
         return Err(std::io::ErrorKind::AlreadyExists.into());
@@ -287,7 +287,7 @@ pub(crate) fn swap_exe(exe: &Path) -> std::io::Result<()> {
         })
     });
     match &r {
-        Ok(_) => forget(&new), // it is grids.exe now
+        Ok(_) => forget(&new), // it is latlat.exe now
         Err(_) => {
             forget(&old);
             drop_new();
@@ -311,7 +311,7 @@ impl Leftover {
     }
 }
 
-/// grids.exe is missing: which file goes back in its place. The updater's checked new exe; else, only when this
+/// latlat.exe is missing: which file goes back in its place. The updater's checked new exe; else, only when this
 /// process runs under one of the updater's names (`me`; a renamed copy is None and gets nothing made up), the newest
 /// checked old exe, or this running exe itself.
 pub(crate) fn repair_pick(found: &[Leftover], me: Option<&str>) -> Option<&'static str> {
@@ -323,8 +323,8 @@ pub(crate) fn repair_pick(found: &[Leftover], me: Option<&str>) -> Option<&'stat
     olds.max_by_key(|f| f.age).map(|f| f.name)
 }
 
-/// What can go once grids.exe is in place (or this is a renamed copy): the updater's own files, never the running
-/// one. While this runs under an updater name with no grids.exe, everything stays (nothing else to start from).
+/// What can go once latlat.exe is in place (or this is a renamed copy): the updater's own files, never the running
+/// one. While this runs under an updater name with no latlat.exe, everything stays (nothing else to start from).
 pub(crate) fn tidy_pick(found: &[Leftover], me: Option<&str>, exe_there: bool) -> Vec<&'static str> {
     if me.is_some() && !exe_there {
         return Vec::new();
@@ -350,7 +350,7 @@ fn my_name(me: &Path) -> Option<&'static str> {
     OLD_EXES.iter().chain(&[NEW_EXE]).find(|m| m.eq_ignore_ascii_case(n)).copied()
 }
 
-/// At every start, whatever this exe (`me`) is called: an update cut off between its two renames left no grids.exe.
+/// At every start, whatever this exe (`me`) is called: an update cut off between its two renames left no latlat.exe.
 /// What was moved into its place, if anything (repair_pick decides).
 pub(crate) fn repair_exe(dir: &Path, me: &Path) -> Option<PathBuf> {
     let exe = dir.join(EXE);
@@ -400,7 +400,7 @@ fn http_get(url: &str, max: usize, receive_s: i32) -> Option<Vec<u8>> {
         return None;
     }
     unsafe {
-        let agent = HSTRING::from(format!("Grids/{}", env!("CARGO_PKG_VERSION")));
+        let agent = HSTRING::from(format!("LatLat/{}", env!("CARGO_PKG_VERSION")));
         let s = net(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
         WinHttpSetTimeouts(s.0, 10_000, 10_000, 15_000, receive_s * 1000).ok()?;
         let wide: Vec<u16> = url.encode_utf16().collect();
@@ -444,12 +444,12 @@ fn http_get(url: &str, max: usize, receive_s: i32) -> Option<Vec<u8>> {
 }
 
 fn test_feed() -> bool {
-    std::env::var_os("GRIDS_UPDATE_FEED").is_some()
+    std::env::var_os("LATLAT_UPDATE_FEED").is_some()
 }
 
 // Err: GitHub didn't answer (offline, proxy, rate limit ...). Ok(None): it did, nothing newer.
 fn check() -> std::result::Result<Option<UpRelease>, ()> {
-    let feed = std::env::var("GRIDS_UPDATE_FEED").unwrap_or_else(|_| FEED.into());
+    let feed = std::env::var("LATLAT_UPDATE_FEED").unwrap_or_else(|_| FEED.into());
     let json = http_get(&feed, 1 << 20, 15).ok_or(())?;
     Ok(pick_release(&String::from_utf8_lossy(&json), env!("CARGO_PKG_VERSION"), test_feed()))
 }
@@ -461,7 +461,7 @@ fn wake() {
     }
 }
 
-/// Grids came to the front: a look an hour or more ago is due again.
+/// LatLat came to the front: a look an hour or more ago is due again.
 pub(crate) fn update_nudge() {
     let since = LAST.lock().ok().and_then(|l| l.map(|t| t.elapsed()));
     if UPDATES_ON.load(Ordering::Relaxed) && look_stale(since) {
@@ -476,8 +476,8 @@ fn fetch(r: &UpRelease, exe: &Path) -> std::result::Result<(), UpFail> {
     put_new(exe, &data)
 }
 
-/// grids.new.exe beside exe, holding data, and its record. Only ever over an own leftover: someone else's
-/// grids.new.exe (or a file named like its record) is left as it is and the update fails (Taken).
+/// latlat.new.exe beside exe, holding data, and its record. Only ever over an own leftover: someone else's
+/// latlat.new.exe (or a file named like its record) is left as it is and the update fails (Taken).
 pub(crate) fn put_new(exe: &Path, data: &[u8]) -> std::result::Result<(), UpFail> {
     let new = exe.with_file_name(NEW_EXE);
     let hash = sha256_hex(data).ok_or(UpFail::Damaged)?;
@@ -504,7 +504,7 @@ pub(crate) unsafe fn start_updates(main: HWND) {
     let me = std::env::current_exe().unwrap_or_default();
     let dir = me.parent().map(Path::to_path_buf).unwrap_or_default();
     if let Some(from) = repair_exe(&dir, &me) {
-        set_note(format!("{} ({})", tr("grids.exe was missing after an update: put back", "업데이트 뒤 없던 grids.exe를 되살림"), from.display()));
+        set_note(format!("{} ({})", tr("latlat.exe was missing after an update: put back", "업데이트 뒤 없던 latlat.exe를 되살림"), from.display()));
     }
     let fast = test_feed();
     let main = main.0 as isize;
@@ -559,8 +559,8 @@ pub(crate) unsafe fn update_tip() {
     let ver = FOUND.lock().ok().and_then(|f| f.as_ref().map(|r| r.ver.clone()));
     if let (Some(v), Ok(b)) = (ver, GetDlgItem(Some(app(|a| a.main)), ID_TB_UPDATE)) {
         let tip = match KO.load(Ordering::Relaxed) {
-            true => format!("Grids v{v} 업데이트 (지금 v{})", env!("CARGO_PKG_VERSION")),
-            false => format!("Update to Grids v{v} (now v{})", env!("CARGO_PKG_VERSION")),
+            true => format!("LatLat v{v} 업데이트 (지금 v{})", env!("CARGO_PKG_VERSION")),
+            false => format!("Update to LatLat v{v} (now v{})", env!("CARGO_PKG_VERSION")),
         };
         tip_text(b, &tip, TTM_UPDATETIPTEXTW);
     }
@@ -597,17 +597,17 @@ pub(crate) unsafe fn update_click() {
     }
     let main = app(|a| a.main);
     let ko = KO.load(Ordering::Relaxed);
-    let title = HSTRING::from(if ko { format!("Grids v{} 업데이트", r.ver) } else { format!("Grids v{} is available", r.ver) });
+    let title = HSTRING::from(if ko { format!("LatLat v{} 업데이트", r.ver) } else { format!("LatLat v{} is available", r.ver) });
     let body = HSTRING::from(match ko {
-        true => format!("Grids를 재시작해 v{}로 업데이트합니다. 설정, 열린 폴더, 세션은 그대로 유지됩니다.", r.ver),
-        false => format!("Grids will restart to update to v{}. Your settings, open folders and sessions are kept.", r.ver),
+        true => format!("LatLat를 재시작해 v{}로 업데이트합니다. 설정, 열린 폴더, 세션은 그대로 유지됩니다.", r.ver),
+        false => format!("LatLat will restart to update to v{}. Your settings, open folders and sessions are kept.", r.ver),
     });
     if !ask(main, &title, &body, tr("Restart", "재시작"), tr("Later", "나중에")) {
         return;
     }
     let Ok(exe) = std::env::current_exe() else { return update_failed(UpFail::NoWrite) };
     BUSY.store(true, Ordering::Relaxed);
-    set_note(format!("{} v{}…", tr("Downloading Grids", "Grids 내려받는 중"), r.ver));
+    set_note(format!("{} v{}…", tr("Downloading LatLat", "LatLat 내려받는 중"), r.ver));
     let main = main.0 as isize;
     std::thread::spawn(move || {
         let res = fetch(&r, &exe);
@@ -629,7 +629,7 @@ pub(crate) unsafe fn ask(owner: HWND, title: &HSTRING, body: &HSTRING, yes: &str
         cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
         hwndParent: owner,
         dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
-        pszWindowTitle: w!("Grids"),
+        pszWindowTitle: w!("LatLat"),
         pszMainInstruction: PCWSTR(title.as_ptr()),
         pszContent: PCWSTR(body.as_ptr()),
         cButtons: buttons.len() as u32,
@@ -645,7 +645,7 @@ unsafe fn update_failed(f: UpFail) {
     BUSY.store(false, Ordering::Relaxed);
     app(|a| a.note = None);
     let ver = FOUND.lock().ok().and_then(|x| x.as_ref().map(|r| r.ver.clone())).unwrap_or_default();
-    let title = HSTRING::from(tr("Grids could not update itself", "Grids를 업데이트하지 못했습니다"));
+    let title = HSTRING::from(tr("LatLat could not update itself", "LatLat를 업데이트하지 못했습니다"));
     let body = HSTRING::from(match KO.load(Ordering::Relaxed) {
         true => format!("{}. 바뀐 것은 없습니다.\n\n릴리스 페이지에서 직접 내려받을 수 있습니다.", f.text()),
         false => format!("Reason: {}. Nothing was changed.\n\nYou can download it yourself from the release page.", f.text()),
@@ -669,7 +669,7 @@ pub(crate) unsafe fn update_msg(main: HWND, what: usize) {
             if let Err(e) = swap_exe(&exe) {
                 return update_failed(if e.kind() == std::io::ErrorKind::AlreadyExists { UpFail::Taken } else { UpFail::Swap });
             }
-            // closing saves grids.ini and the views as always; the new exe starts once this one is gone
+            // closing saves latlat.ini and the views as always; the new exe starts once this one is gone
             _ = RESTART.set(exe);
             _ = PostMessageW(Some(main), WM_CLOSE, WPARAM(0), LPARAM(0));
         }
@@ -677,8 +677,8 @@ pub(crate) unsafe fn update_msg(main: HWND, what: usize) {
     }
 }
 
-/// End of main(): the window is gone (so the new Grids won't hand its start to this one); start it, no arguments,
-/// same working folder: it opens the last state from grids.ini.
+/// End of main(): the window is gone (so the new LatLat won't hand its start to this one); start it, no arguments,
+/// same working folder: it opens the last state from latlat.ini.
 pub(crate) fn restart_updated() {
     if let Some(exe) = RESTART.get() {
         let dir = std::env::current_dir().map(|d| HSTRING::from(d.as_os_str())).unwrap_or_default();
@@ -711,29 +711,29 @@ mod tests {
                 .collect();
             format!(r#"{{"html_url": "x", "tag_name": "{tag}", "draft": false, "prerelease": {pre}, "assets": [{}]}}"#, assets.join(", "))
         };
-        let ok = json("v0.7.0", "false", &["grids-v0.7.0-x64.zip", "SHA256SUMS.txt"]);
+        let ok = json("v0.7.0", "false", &["latlat-v0.7.0-x64.zip", "SHA256SUMS.txt"]);
         let r = pick_release(&ok, "0.6.5", false).unwrap();
         assert_eq!(r.ver, "0.7.0");
-        assert_eq!(r.zip, "https://github.com/efww/grids/releases/download/v0.7.0/grids-v0.7.0-x64.zip");
-        assert_eq!(r.sums, "https://github.com/efww/grids/releases/download/v0.7.0/SHA256SUMS.txt");
+        assert_eq!(r.zip, "https://github.com/dengxuebin/LatLat/releases/download/v0.7.0/latlat-v0.7.0-x64.zip");
+        assert_eq!(r.sums, "https://github.com/dengxuebin/LatLat/releases/download/v0.7.0/SHA256SUMS.txt");
         assert_eq!(pick_release(&ok, "0.7.0", false), None); // not newer
-        assert_eq!(pick_release(&json("v0.7.0", "true", &["grids-v0.7.0-x64.zip", "SHA256SUMS.txt"]), "0.6.5", false), None);
-        assert_eq!(pick_release(&json("v0.7.0", "false", &["grids-v0.7.0-x64.zip"]), "0.6.5", false), None); // no sums
-        assert_eq!(pick_release(&json("v0.7.0", "false", &["grids-v0.6.9-x64.zip", "SHA256SUMS.txt"]), "0.6.5", false), None);
+        assert_eq!(pick_release(&json("v0.7.0", "true", &["latlat-v0.7.0-x64.zip", "SHA256SUMS.txt"]), "0.6.5", false), None);
+        assert_eq!(pick_release(&json("v0.7.0", "false", &["latlat-v0.7.0-x64.zip"]), "0.6.5", false), None); // no sums
+        assert_eq!(pick_release(&json("v0.7.0", "false", &["latlat-v0.6.9-x64.zip", "SHA256SUMS.txt"]), "0.6.5", false), None);
         assert_eq!(pick_release("{\"message\": \"API rate limit exceeded\"}", "0.6.5", false), None);
         assert_eq!(json_strs(r#"{"a": "x\"y\\z", "a" : "2"}"#, "a"), ["x\"y\\z", "2"]);
     }
 
     #[test]
     fn update_checksums() {
-        let sums = "95FCE1B33E8E46C8CFBCEE540C42BDCDF671F6F7786B976D5CA39531B0F18B4C  grids-v0.6.5-x64.zip\n\
-                    6979935f421be76172b5bc23339c07cc52912c03611c1c4e3dcdc797c57095e1 *grids.exe\n";
-        assert_eq!(sum_for(sums, "grids-v0.6.5-x64.zip").as_deref(), Some("95fce1b33e8e46c8cfbcee540c42bdcdf671f6f7786b976d5ca39531b0f18b4c"));
+        let sums = "95FCE1B33E8E46C8CFBCEE540C42BDCDF671F6F7786B976D5CA39531B0F18B4C  latlat-v0.6.5-x64.zip\n\
+                    6979935f421be76172b5bc23339c07cc52912c03611c1c4e3dcdc797c57095e1 *latlat.exe\n";
+        assert_eq!(sum_for(sums, "latlat-v0.6.5-x64.zip").as_deref(), Some("95fce1b33e8e46c8cfbcee540c42bdcdf671f6f7786b976d5ca39531b0f18b4c"));
         assert_eq!(sum_for(sums, "GRIDS.EXE").as_deref(), Some("6979935f421be76172b5bc23339c07cc52912c03611c1c4e3dcdc797c57095e1"));
-        assert_eq!((sum_for(sums, "grids.ex"), sum_for("abc  grids.exe", "grids.exe")), (None, None));
+        assert_eq!((sum_for(sums, "grids.ex"), sum_for("abc  latlat.exe", "latlat.exe")), (None, None));
         assert_eq!(sha256_hex(b"abc").as_deref(), Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
 
-        // a stored zip with one grids.exe: right sums unpack it, a wrong or missing line changes nothing
+        // a stored zip with one latlat.exe: right sums unpack it, a wrong or missing line changes nothing
         let exe = b"MZ fake exe".to_vec();
         let mut z = Vec::new();
         let crc = 0u32; // zip_read doesn't look at it
@@ -743,7 +743,7 @@ mod tests {
         z.extend((exe.len() as u32).to_le_bytes());
         z.extend((exe.len() as u32).to_le_bytes());
         z.extend([9, 0, 0, 0]);
-        z.extend(b"grids.exe");
+        z.extend(b"latlat.exe");
         z.extend(&exe);
         let cd = z.len() as u32;
         z.extend(0x0201_4b50u32.to_le_bytes());
@@ -753,14 +753,14 @@ mod tests {
         z.extend((exe.len() as u32).to_le_bytes());
         z.extend([9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // name length, then extra, comment, disk, attributes
         z.extend(0u32.to_le_bytes());
-        z.extend(b"grids.exe");
+        z.extend(b"latlat.exe");
         let cd_len = z.len() as u32 - cd;
         z.extend(0x0605_4b50u32.to_le_bytes());
         z.extend([0, 0, 0, 0, 1, 0, 1, 0]);
         z.extend(cd_len.to_le_bytes());
         z.extend(cd.to_le_bytes());
         z.extend([0, 0]);
-        let good = format!("{}  {}\n{} *grids.exe\n", sha256_hex(&z).unwrap(), zip_name("9.9.9"), sha256_hex(&exe).unwrap());
+        let good = format!("{}  {}\n{} *latlat.exe\n", sha256_hex(&z).unwrap(), zip_name("9.9.9"), sha256_hex(&exe).unwrap());
         assert_eq!(unpack(&z, &good, "9.9.9"), Ok(exe.clone()));
         assert_eq!(unpack(&z, &good.replace(&sha256_hex(&z).unwrap(), &"0".repeat(64)), "9.9.9"), Err(UpFail::Checksum));
         assert_eq!(unpack(&z, &good.replace(&sha256_hex(&exe).unwrap(), &"1".repeat(64)), "9.9.9"), Err(UpFail::Checksum));
@@ -778,36 +778,36 @@ mod tests {
             assert!(!is_record(bad.as_bytes()), "{bad:?}");
         }
         let f = |name: &'static str, hash: Option<&str>, record: Option<&str>, age| Leftover { name, hash: hash.map(String::from), record: record.map(String::from), age };
-        let (new, old, old2) = (f(NEW_EXE, Some("aa"), Some("aa"), 5), f("grids.old.exe", Some("bb"), Some("bb"), 4), f("grids.old2.exe", Some("cc"), Some("cc"), 9));
+        let (new, old, old2) = (f(NEW_EXE, Some("aa"), Some("aa"), 5), f("latlat.old.exe", Some("bb"), Some("bb"), 4), f("latlat.old2.exe", Some("cc"), Some("cc"), 9));
         // the checked new exe first, whoever starts
-        assert_eq!(repair_pick(&[old.clone(), new.clone()], Some("grids.old.exe")), Some(NEW_EXE));
+        assert_eq!(repair_pick(&[old.clone(), new.clone()], Some("latlat.old.exe")), Some(NEW_EXE));
         assert_eq!(repair_pick(&[old.clone(), new.clone()], None), Some(NEW_EXE));
-        // a stray grids.new.exe (no record, or not what was recorded) is never taken (verifier C4)
+        // a stray latlat.new.exe (no record, or not what was recorded) is never taken (verifier C4)
         let stray = f(NEW_EXE, None, None, 7);
         let cut = f(NEW_EXE, Some("ab"), Some("aa"), 7); // write cut short
         assert_eq!(repair_pick(&[stray.clone()], None), None);
         assert_eq!(repair_pick(&[cut.clone(), old.clone()], None), None);
         // old ones only when running under an updater name: the newest checked one, or the running exe itself
-        assert_eq!(repair_pick(&[stray.clone(), old.clone(), old2.clone()], Some("grids.old.exe")), Some("grids.old2.exe"));
-        assert_eq!(repair_pick(&[f("grids.old.exe", None, None, 1)], Some("grids.old.exe")), Some("grids.old.exe"));
-        assert_eq!(repair_pick(&[f("grids.old.exe", None, None, 1), f("grids.old3.exe", None, None, 9)], Some("grids.old.exe")), Some("grids.old.exe"));
-        assert_eq!(repair_pick(&[old.clone()], None), None); // a renamed copy gets no grids.exe made up
+        assert_eq!(repair_pick(&[stray.clone(), old.clone(), old2.clone()], Some("latlat.old.exe")), Some("latlat.old2.exe"));
+        assert_eq!(repair_pick(&[f("latlat.old.exe", None, None, 1)], Some("latlat.old.exe")), Some("latlat.old.exe"));
+        assert_eq!(repair_pick(&[f("latlat.old.exe", None, None, 1), f("latlat.old3.exe", None, None, 9)], Some("latlat.old.exe")), Some("latlat.old.exe"));
+        assert_eq!(repair_pick(&[old.clone()], None), None); // a renamed copy gets no latlat.exe made up
 
         // tidy: own files only, never the running one, nothing while it is the only way back
-        let all = [new.clone(), old.clone(), old2.clone(), stray.clone(), f("grids.old4.exe", Some("dd"), Some("ee"), 1)];
-        assert_eq!(tidy_pick(&all[1..], None, false), ["grids.old.exe", "grids.old2.exe"]);
-        assert_eq!(tidy_pick(&all, None, true), [NEW_EXE, "grids.old.exe", "grids.old2.exe"]);
-        assert_eq!(tidy_pick(&all, Some("grids.old.exe"), true), [NEW_EXE, "grids.old2.exe"]);
-        assert!(tidy_pick(&all, Some("grids.old.exe"), false).is_empty());
+        let all = [new.clone(), old.clone(), old2.clone(), stray.clone(), f("latlat.old4.exe", Some("dd"), Some("ee"), 1)];
+        assert_eq!(tidy_pick(&all[1..], None, false), ["latlat.old.exe", "latlat.old2.exe"]);
+        assert_eq!(tidy_pick(&all, None, true), [NEW_EXE, "latlat.old.exe", "latlat.old2.exe"]);
+        assert_eq!(tidy_pick(&all, Some("latlat.old.exe"), true), [NEW_EXE, "latlat.old2.exe"]);
+        assert!(tidy_pick(&all, Some("latlat.old.exe"), false).is_empty());
     }
 
     #[test]
     fn update_swap() {
         use std::os::windows::fs::OpenOptionsExt;
-        let dir = std::env::temp_dir().join(format!("grids-update-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("latlat-update-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (exe, me) = (dir.join(EXE), dir.join("grids.exe"));
+        let (exe, me) = (dir.join(EXE), dir.join("latlat.exe"));
         let read = |n: &str| std::fs::read_to_string(dir.join(n)).ok();
         let put = |n: &str, t: &str| std::fs::write(dir.join(n), t).unwrap();
         // as fetch leaves it: the exe and its record
@@ -817,53 +817,53 @@ mod tests {
         };
         put(EXE, "old");
         fetched("new");
-        put("grids.old.exe", "older");
-        record(&dir.join("grids.old.exe"), &sha256_hex(b"older").unwrap()).unwrap(); // an own leftover: makes way
+        put("latlat.old.exe", "older");
+        record(&dir.join("latlat.old.exe"), &sha256_hex(b"older").unwrap()).unwrap(); // an own leftover: makes way
         swap_exe(&exe).unwrap();
-        assert_eq!((read(EXE), read("grids.old.exe"), read(NEW_EXE)), (Some("new".into()), Some("old".into()), None));
-        assert_eq!(read("grids.old.exe.sha256"), sha256_hex(b"old"));
+        assert_eq!((read(EXE), read("latlat.old.exe"), read(NEW_EXE)), (Some("new".into()), Some("old".into()), None));
+        assert_eq!(read("latlat.old.exe.sha256"), sha256_hex(b"old"));
         // a second update while the first replaced exe is still locked: the next free name
-        let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("grids.old.exe")).unwrap();
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("latlat.old.exe")).unwrap();
         fetched("newer");
         swap_exe(&exe).unwrap();
-        assert_eq!((read(EXE), read("grids.old2.exe")), (Some("newer".into()), Some("new".into())));
+        assert_eq!((read(EXE), read("latlat.old2.exe")), (Some("newer".into()), Some("new".into())));
         assert!(!tidy_exes(&dir, &me)); // the locked one waits
         drop(lock);
-        put("grids.old5.exe", "someone else's"); // no record: stays
+        put("latlat.old5.exe", "someone else's"); // no record: stays
         assert!(tidy_exes(&dir, &me));
-        assert_eq!((read("grids.old.exe"), read("grids.old2.exe"), read("grids.old5.exe")), (None, None, Some("someone else's".into())));
-        assert!(read("grids.old.exe.sha256").is_none() && read("grids.old2.exe.sha256").is_none());
+        assert_eq!((read("latlat.old.exe"), read("latlat.old2.exe"), read("latlat.old5.exe")), (None, None, Some("someone else's".into())));
+        assert!(read("latlat.old.exe.sha256").is_none() && read("latlat.old2.exe.sha256").is_none());
         // nothing downloaded: the running exe stays where it is
         assert!(swap_exe(&exe).is_err());
-        assert_eq!((read(EXE), read("grids.old.exe")), (Some("newer".into()), None));
+        assert_eq!((read(EXE), read("latlat.old.exe")), (Some("newer".into()), None));
 
         // cut off between the two renames: any start puts the recorded new one back
-        record(&dir.join("grids.old.exe"), &sha256_hex(b"newer").unwrap()).unwrap();
-        std::fs::rename(&exe, dir.join("grids.old.exe")).unwrap();
+        record(&dir.join("latlat.old.exe"), &sha256_hex(b"newer").unwrap()).unwrap();
+        std::fs::rename(&exe, dir.join("latlat.old.exe")).unwrap();
         fetched("next");
-        assert_eq!(repair_exe(&dir, &dir.join("grids.old.exe")), Some(dir.join(NEW_EXE)));
-        assert_eq!((read(EXE), read(NEW_EXE), read("grids.old.exe")), (Some("next".into()), None, Some("newer".into())));
-        assert_eq!(repair_exe(&dir, &me), None); // grids.exe is there
-        // verifier C4: a renamed copy beside a stray grids.new.exe, no grids.exe: nothing moves, nothing goes
+        assert_eq!(repair_exe(&dir, &dir.join("latlat.old.exe")), Some(dir.join(NEW_EXE)));
+        assert_eq!((read(EXE), read(NEW_EXE), read("latlat.old.exe")), (Some("next".into()), None, Some("newer".into())));
+        assert_eq!(repair_exe(&dir, &me), None); // latlat.exe is there
+        // verifier C4: a renamed copy beside a stray latlat.new.exe, no latlat.exe: nothing moves, nothing goes
         std::fs::remove_file(&exe).unwrap();
-        put("mygrids.exe", "mine");
+        put("mylatlat.exe", "mine");
         put(NEW_EXE, "a text file");
-        let mine = dir.join("mygrids.exe");
+        let mine = dir.join("mylatlat.exe");
         assert_eq!(repair_exe(&dir, &mine), None);
         tidy_exes(&dir, &mine);
         assert_eq!((read(EXE), read(NEW_EXE)), (None, Some("a text file".into())));
-        assert_eq!(read("grids.old.exe"), None); // the recorded old one was the updater's: tidied
+        assert_eq!(read("latlat.old.exe"), None); // the recorded old one was the updater's: tidied
         // verifier B-X8: a user's text file named like a record, its exe absent: stays; a real orphan record goes
-        put("grids.old.exe.sha256", "my notes about grids");
-        put("grids.old2.exe.sha256", &sha256_hex(b"x").unwrap());
+        put("latlat.old.exe.sha256", "my notes about grids");
+        put("latlat.old2.exe.sha256", &sha256_hex(b"x").unwrap());
         tidy_exes(&dir, &mine);
-        assert_eq!((read("grids.old.exe.sha256"), read("grids.old2.exe.sha256")), (Some("my notes about grids".into()), None));
+        assert_eq!((read("latlat.old.exe.sha256"), read("latlat.old2.exe.sha256")), (Some("my notes about grids".into()), None));
         _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn update_leaves_others_files() {
-        let dir = std::env::temp_dir().join(format!("grids-update-others-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("latlat-update-others-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join(EXE);
@@ -872,51 +872,51 @@ mod tests {
         let rec = |n: &str, t: &str| record(&dir.join(n), &sha256_hex(t.as_bytes()).unwrap()).unwrap();
         put(EXE, "old");
 
-        // fetch: someone else's grids.new.exe (no record, or a record that doesn't match it) is not overwritten
+        // fetch: someone else's latlat.new.exe (no record, or a record that doesn't match it) is not overwritten
         put(NEW_EXE, "theirs");
         assert_eq!(put_new(&exe, b"new"), Err(UpFail::Taken));
-        assert_eq!((read(NEW_EXE), read("grids.new.exe.sha256")), (Some("theirs".into()), None));
+        assert_eq!((read(NEW_EXE), read("latlat.new.exe.sha256")), (Some("theirs".into()), None));
         rec(NEW_EXE, "something else");
         assert_eq!(put_new(&exe, b"new"), Err(UpFail::Taken));
-        assert_eq!((read(NEW_EXE), read("grids.new.exe.sha256")), (Some("theirs".into()), sha256_hex(b"something else")));
+        assert_eq!((read(NEW_EXE), read("latlat.new.exe.sha256")), (Some("theirs".into()), sha256_hex(b"something else")));
         // a user's file named like the record, no exe: stays too
         std::fs::remove_file(dir.join(NEW_EXE)).unwrap();
-        put("grids.new.exe.sha256", "my notes");
+        put("latlat.new.exe.sha256", "my notes");
         assert_eq!(put_new(&exe, b"new"), Err(UpFail::Taken));
-        assert_eq!((read(NEW_EXE), read("grids.new.exe.sha256")), (None, Some("my notes".into())));
+        assert_eq!((read(NEW_EXE), read("latlat.new.exe.sha256")), (None, Some("my notes".into())));
         // an own leftover (recorded, matching) or an orphan record makes way
-        std::fs::remove_file(dir.join("grids.new.exe.sha256")).unwrap();
+        std::fs::remove_file(dir.join("latlat.new.exe.sha256")).unwrap();
         put(NEW_EXE, "stale");
         rec(NEW_EXE, "stale");
         assert_eq!(put_new(&exe, b"new"), Ok(()));
-        assert_eq!((read(NEW_EXE), read("grids.new.exe.sha256")), (Some("new".into()), sha256_hex(b"new")));
+        assert_eq!((read(NEW_EXE), read("latlat.new.exe.sha256")), (Some("new".into()), sha256_hex(b"new")));
 
-        // swap: someone else's grids.old*.exe (no record, a record that doesn't match, or a user's file named like
+        // swap: someone else's latlat.old*.exe (no record, a record that doesn't match, or a user's file named like
         // the record) are skipped, not deleted: the replaced exe takes the next free name
-        put("grids.old.exe", "theirs 1");
-        put("grids.old2.exe", "theirs 2");
-        rec("grids.old2.exe", "not this");
-        put("grids.old3.exe.sha256", "my notes");
+        put("latlat.old.exe", "theirs 1");
+        put("latlat.old2.exe", "theirs 2");
+        rec("latlat.old2.exe", "not this");
+        put("latlat.old3.exe.sha256", "my notes");
         swap_exe(&exe).unwrap();
-        assert_eq!((read(EXE), read(NEW_EXE), read("grids.old4.exe")), (Some("new".into()), None, Some("old".into())));
-        assert_eq!((read("grids.old.exe"), read("grids.old2.exe"), read("grids.old3.exe")), (Some("theirs 1".into()), Some("theirs 2".into()), None));
-        assert_eq!((read("grids.old2.exe.sha256"), read("grids.old3.exe.sha256")), (sha256_hex(b"not this"), Some("my notes".into())));
-        assert_eq!(read("grids.old4.exe.sha256"), sha256_hex(b"old"));
+        assert_eq!((read(EXE), read(NEW_EXE), read("latlat.old4.exe")), (Some("new".into()), None, Some("old".into())));
+        assert_eq!((read("latlat.old.exe"), read("latlat.old2.exe"), read("latlat.old3.exe")), (Some("theirs 1".into()), Some("theirs 2".into()), None));
+        assert_eq!((read("latlat.old2.exe.sha256"), read("latlat.old3.exe.sha256")), (sha256_hex(b"not this"), Some("my notes".into())));
+        assert_eq!(read("latlat.old4.exe.sha256"), sha256_hex(b"old"));
 
         // every name taken by someone else: the update fails and only its own download goes
-        put("grids.old4.exe", "theirs 4"); // no longer what its record says
-        put("grids.old5.exe", "theirs 5");
+        put("latlat.old4.exe", "theirs 4"); // no longer what its record says
+        put("latlat.old5.exe", "theirs 5");
         put_new(&exe, b"newer").unwrap();
         assert_eq!(swap_exe(&exe).map_err(|e| e.kind()), Err(std::io::ErrorKind::AlreadyExists));
-        assert_eq!((read(EXE), read(NEW_EXE), read("grids.new.exe.sha256")), (Some("new".into()), None, None));
-        assert_eq!((read("grids.old4.exe"), read("grids.old5.exe")), (Some("theirs 4".into()), Some("theirs 5".into())));
+        assert_eq!((read(EXE), read(NEW_EXE), read("latlat.new.exe.sha256")), (Some("new".into()), None, None));
+        assert_eq!((read("latlat.old4.exe"), read("latlat.old5.exe")), (Some("theirs 4".into()), Some("theirs 5".into())));
         _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn update_urls() {
         for u in [
-            "https://github.com/efww/grids/releases/download/v1.0.0/SHA256SUMS.txt",
+            "https://github.com/dengxuebin/LatLat/releases/download/v1.0.0/SHA256SUMS.txt",
             "https://objects.githubusercontent.com/x/y",
             "HTTPS://release-assets.githubusercontent.com/z",
         ] {
@@ -924,7 +924,7 @@ mod tests {
         }
         for u in [
             "http://github.com/efww/grids/releases/download/v1.0.0/x.zip", // no TLS
-            "https://evil.example/grids-v9.9.9-x64.zip",
+            "https://evil.example/latlat-v9.9.9-x64.zip",
             "https://github.com.evil.example/x",
             "https://github.com@evil.example/x",
             "https://github.com:8443/x",
@@ -937,8 +937,8 @@ mod tests {
         assert!(url_ok("http://127.0.0.1:8765/good/x.zip", true) && url_ok("http://localhost/x", true));
         assert!(!url_ok("http://example.com/x", true) && !url_ok("http://127.0.0.1@evil.example/x", true));
         // a release whose assets live elsewhere is no update at all
-        let rel = |zip: &str, sums: &str| format!(r#"{{"tag_name": "v9.9.9", "prerelease": false, "assets": [{{"browser_download_url": "{zip}/grids-v9.9.9-x64.zip"}}, {{"browser_download_url": "{sums}/SHA256SUMS.txt"}}]}}"#);
-        let gh = "https://github.com/efww/grids/releases/download/v9.9.9";
+        let rel = |zip: &str, sums: &str| format!(r#"{{"tag_name": "v9.9.9", "prerelease": false, "assets": [{{"browser_download_url": "{zip}/latlat-v9.9.9-x64.zip"}}, {{"browser_download_url": "{sums}/SHA256SUMS.txt"}}]}}"#);
+        let gh = "https://github.com/dengxuebin/LatLat/releases/download/v9.9.9";
         assert!(pick_release(&rel(gh, gh), "0.6.5", false).is_some());
         assert_eq!(pick_release(&rel("http://github.com/efww", gh), "0.6.5", false), None);
         assert_eq!(pick_release(&rel(gh, "https://evil.example"), "0.6.5", false), None);

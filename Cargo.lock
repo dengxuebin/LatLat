@@ -685,8 +685,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "grids"
-version = "0.7.10"
+name = "latlat"
+version = "0.1.0"
 dependencies = [
  "fontdb",
  "miniz_oxide 0.8.9",

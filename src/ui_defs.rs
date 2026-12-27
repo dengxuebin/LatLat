@@ -42,18 +42,18 @@ pub(crate) const ID_FOLLOW: usize = 1110;
 pub(crate) const ID_TABS: usize = 1111;
 pub(crate) const ID_KEY_TIPS: usize = 1112; // view menu: shortcut tips on the status line after a mouse action
 pub(crate) const ID_TREE_QUICK: usize = 1113; // view menu: Explorer's Quick access (pinned folders) atop the folder tree
-pub(crate) const ID_BRING_HERE: usize = 1114; // view menu: called from another virtual desktop, Grids comes to it (window_ui.rs)
-pub(crate) const ID_TO_MOUSE: usize = 1115; // view menu: Win+Alt+E brings Grids to the monitor with the mouse (window_ui.rs)
+pub(crate) const ID_BRING_HERE: usize = 1114; // view menu: called from another virtual desktop, LatLat comes to it (window_ui.rs)
+pub(crate) const ID_TO_MOUSE: usize = 1115; // view menu: Win+Alt+E brings LatLat to the monitor with the mouse (window_ui.rs)
 pub(crate) const ID_CTRL_HINTS: usize = 1116; // view menu: Ctrl held alone shows each visible button's shortcut (keyboard.rs)
 pub(crate) const ID_DLGJUMP: usize = 1140;
-pub(crate) const ID_CTXMENU: usize = 1145; // view menu: "Open in Grids" in Explorer's right-click menu
+pub(crate) const ID_CTXMENU: usize = 1145; // view menu: "Open in LatLat" in Explorer's right-click menu
 pub(crate) const ID_AUTOSTART: usize = 1146; // view menu: start with Windows, minimized
-pub(crate) const ID_DEFOPEN: usize = 1148; // view menu: folders open in Grids instead of Explorer (shellx.rs)
+pub(crate) const ID_DEFOPEN: usize = 1148; // view menu: folders open in LatLat instead of Explorer (shellx.rs)
 pub(crate) const ID_UPDATES: usize = 1150; // view menu: check for updates
 pub(crate) const ID_STAR: usize = 1151; // view menu: star on GitHub
 pub(crate) const ID_TOUR: usize = 1152; // view menu: the getting started tour again
 pub(crate) const ID_TRAY: usize = 1153; // view menu: minimize to the notification area (tray.rs)
-pub(crate) const HOME: &str = "https://github.com/efww/grids";
+pub(crate) const HOME: &str = "https://github.com/dengxuebin/LatLat";
 pub(crate) const ID_ACCENT: usize = 1400; // + preset index
 pub(crate) const ID_ACCENT_PICK: usize = 1410;
 pub(crate) const ID_ACCENT_SYS: usize = 1411; // selection colour: follow Windows' accent colour
@@ -66,7 +66,7 @@ pub(crate) const TIMER_FILTER: usize = 2;
 pub(crate) const TIMER_REVEAL: usize = 3;
 pub(crate) const TIMER_SETTLE: usize = 4; // on a pane: narrow column widths going back on after a folder change
 pub(crate) const TIMER_SPIN: usize = 6; // on a pane: next frame of the F5 spin
-pub(crate) const TIMER_FOCUS: usize = 5; // after a click brought Grids back: that click is handled, focus still nowhere?
+pub(crate) const TIMER_FOCUS: usize = 5; // after a click brought LatLat back: that click is handled, focus still nowhere?
 pub(crate) const TIMER_LOAD: usize = 8; // on a pane: a slow folder's bar shows, then its next frame
 pub(crate) const TIMER_TREE_SYNC: usize = 7; // on main: the folder tree follows the active pane's folder, once moves pause
 pub(crate) const TIMER_PANE_LOAD: usize = 9; // on main: the next new pane waiting its turn opens its first folder
@@ -150,7 +150,7 @@ pub(crate) fn tr(en: &'static str, ko: &'static str) -> &'static str {
 
 pub(crate) const ACCENT_EN: [&str; 6] = ["Sky", "Gray", "Lavender", "Sage", "Peach", "Rose"];
 
-// The colours Grids paints with now: Windows' own under high contrast, else the light or dark theme.
+// The colours LatLat paints with now: Windows' own under high contrast, else the light or dark theme.
 pub(crate) fn pal() -> Palette {
     match hc_colors() {
         Some(c) => hc_palette(&c),
@@ -167,7 +167,7 @@ pub(crate) fn theme_pal(dark: bool) -> &'static Palette {
     }
 }
 
-// Windows high contrast (Settings > Accessibility > Contrast themes): Grids' own chrome takes the theme's
+// Windows high contrast (Settings > Accessibility > Contrast themes): LatLat' own chrome takes the theme's
 // system colours, in pairs, instead of its palette. Saved settings (dark, accent) are left alone.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub(crate) struct SysColors {
@@ -237,7 +237,7 @@ pub(crate) fn rel_lum(c: u32) -> f64 {
     0.2126 * lin(c >> 16 & 0xFF) + 0.7152 * lin(c >> 8 & 0xFF) + 0.0722 * lin(c & 0xFF)
 }
 
-// Windows' accent colour (Settings > Personalization > Colors) as Grids shows it, light theme then dark;
+// Windows' accent colour (Settings > Personalization > Colors) as LatLat shows it, light theme then dark;
 // NO_SYS until read, or where Windows gives none (black is a colour, so not 0).
 pub(crate) const NO_SYS: u32 = u32::MAX;
 static SYS_ACCENT: [AtomicU32; 2] = [const { AtomicU32::new(NO_SYS) }; 2];
@@ -427,8 +427,8 @@ Ctrl+V\tWith a copied picture (screenshot, browser image): save it here as a PNG
 Alt / F10\tView menu (Alt pressed and let go alone): settings, change layout, light / dark theme, language, help; ↑/↓ and Enter to choose, Esc to close\n\
 Ctrl\tHeld alone for about a second: every button, field and pane number on screen shows its shortcut as a keycap, gone when Ctrl is let go (View > Hold Ctrl to show shortcut hints)\n\
 F1\tHelp (opens the README on GitHub)\n\
-Win+Alt+E\tBring Grids to front from any app (again: minimize)\n\
-Ctrl+Alt+G\tIn another app's Open / Save dialog: jump to a folder open in Grids\n\
+Win+Alt+E\tBring LatLat to front from any app (again: minimize)\n\
+Ctrl+Alt+G\tIn another app's Open / Save dialog: jump to a folder open in LatLat\n\
 F2, Del, Ctrl+C/X/V, F5\tSame as Explorer\n\
 F2\tWhile renaming in a pane: select the name without its extension → the whole name → only the extension, in turn (a folder, or a name whose extension isn't shown, keeps the whole name)\n\n\
 Address bar: click a folder in the path to go there; click a › to list the folders inside; click the current folder or empty space, or press Ctrl+L, to type a path; drag the folder icon in front to drop the current folder into another app, Explorer, the desktop or another pane's header\n\
@@ -438,11 +438,11 @@ Save (Ctrl+S): overwrite the current session file; green dot = unsaved layout ch
 Load (Ctrl+O): pick a saved session by its layout preview; point at a card for its ✕ to delete it, or right-click it to rename, delete or put a shortcut to it on the desktop\n\
 Drive buttons (C, D …): open that drive in the active pane; its drive is underlined; right-click: the drive menu as in Explorer (Eject, Properties …); drop files on one to copy / move them there as in Explorer (same drive moves; Ctrl copies, Shift moves), or on the Recycle Bin button to delete them (Shift: for good)\n\
 Double-click a splitter: split evenly\n\
-Update button (blue, top right): a newer Grids is out; click to restart into it (settings, folders and sessions stay)\n\
+Update button (blue, top right): a newer LatLat is out; click to restart into it (settings, folders and sessions stay)\n\
 Pane header: right-click for a colour label (saved with the session); double-click to maximize / restore the pane; drop a folder on it to open it there (a file: its folder)\n\
 Tabs: click to switch, × or middle-click to close, + or double-click the empty strip for a new tab, right-click to duplicate, move left / right, close or reopen a closed tab; drop files on another tab to copy / move them into its folder as in Explorer (Ctrl copies, Shift moves)\n\
-Arguments: grids.exe C:\\a D:\\b ... or grids.exe work.grids\n\
-If Grids is already running, they open in that window.";
+Arguments: latlat.exe C:\\a D:\\b ... or latlat.exe work.grids\n\
+If LatLat is already running, they open in that window.";
 
 pub(crate) const KEYS_KO: &str = "Ctrl+Tab / Ctrl+Shift+Tab\t다음 / 이전 패널\n\
 Ctrl+1 … Ctrl+9\t1~9번 패널로 이동 (패널 머리줄 왼쪽의 번호, 아주 좁은 패널에서는 생략)\n\
@@ -500,8 +500,8 @@ Ctrl+V\t복사한 그림(스크린샷, 브라우저 이미지)이 있으면 이 
 Alt / F10\t보기 메뉴 (Alt는 혼자 눌렀다 떼기): 설정, 레이아웃 바꾸기, 라이트/다크 테마, 언어, 도움말. ↑/↓와 Enter로 고르고 Esc로 닫기\n\
 Ctrl\t혼자 1초쯤 누르고 있기: 화면의 버튼·칸·패널 번호마다 단축키가 키캡으로 뜨고, Ctrl을 떼면 사라짐 (보기 > Ctrl을 길게 눌러 단축키 보기)\n\
 F1\t도움말 (GitHub README 열기)\n\
-Win+Alt+E\t어디서나 Grids 앞으로 (다시 누르면 최소화)\n\
-Ctrl+Alt+G\t다른 앱의 열기·저장 대화 상자에서: Grids에 열린 폴더로 이동\n\
+Win+Alt+E\t어디서나 LatLat 앞으로 (다시 누르면 최소화)\n\
+Ctrl+Alt+G\t다른 앱의 열기·저장 대화 상자에서: LatLat에 열린 폴더로 이동\n\
 F2, Del, Ctrl+C/X/V, F5\t탐색기와 동일\n\
 F2\t패널에서 이름 바꾸는 중: 누를 때마다 확장명 뺀 이름 → 이름 전체 → 확장명만 차례로 선택 (폴더나 확장명이 안 보이는 이름은 전체 선택 그대로)\n\n\
 주소 칸: 경로의 폴더를 누르면 그리로 이동, › 를 누르면 그 안의 폴더 목록, 현재 폴더·빈 곳을 누르거나 Ctrl+L이면 경로 입력, 맨 앞 폴더 아이콘을 끌면 지금 폴더를 다른 앱·탐색기·바탕 화면·다른 패널 머리줄에 놓을 수 있음\n\
@@ -511,8 +511,8 @@ F2\t패널에서 이름 바꾸는 중: 누를 때마다 확장명 뺀 이름 →
 불러오기 (Ctrl+O): 저장한 세션을 배치 미리보기로 보고 한 번 클릭, 카드에 마우스를 올리면 ✕로 삭제, 오른쪽 클릭으로 이름 바꾸기·삭제·바탕 화면 바로 가기 만들기\n\
 드라이브 버튼 (C, D …): 지금 패널에서 그 드라이브 열기, 지금 패널의 드라이브에 밑줄, 오른쪽 클릭: 탐색기와 같은 드라이브 메뉴(꺼내기·속성 …), 파일을 끌어다 놓으면 탐색기처럼 그 드라이브로 복사·이동(같은 드라이브는 이동, Ctrl 복사·Shift 이동), 휴지통 버튼에 놓으면 휴지통으로(Shift: 영구 삭제)\n\
 스플리터 더블클릭: 균등 분할\n\
-업데이트 버튼 (파란색, 오른쪽 위): 새 Grids가 나옴, 누르면 재시작해 업데이트 (설정·폴더·세션 유지)\n\
+업데이트 버튼 (파란색, 오른쪽 위): 새 LatLat가 나옴, 누르면 재시작해 업데이트 (설정·폴더·세션 유지)\n\
 패널 머리줄: 오른쪽 클릭 = 패널 색 라벨 (세션에 저장), 더블클릭 = 크게 보기 / 복원, 폴더를 끌어다 놓으면 그 패널에서 열기 (파일은 그 파일이 든 폴더)\n\
 탭: 클릭 = 전환, × 또는 가운데 클릭 = 닫기, + 또는 탭 줄 빈 곳 더블클릭 = 새 탭, 오른쪽 클릭 = 복제·왼쪽/오른쪽으로 옮기기·닫기·닫은 탭 다시 열기, 파일을 다른 탭에 끌어다 놓으면 탐색기처럼 그 탭 폴더로 복사·이동(Ctrl 복사·Shift 이동)\n\
-실행 인자: grids.exe C:\\a D:\\b ... 또는 grids.exe 작업.grids\n\
+실행 인자: latlat.exe C:\\a D:\\b ... 또는 latlat.exe 작업.grids\n\
 이미 실행 중이면 그 창에서 엽니다.";

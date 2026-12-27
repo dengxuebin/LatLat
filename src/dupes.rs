@@ -97,7 +97,7 @@ static QUEUE: OnceLock<Mutex<std::sync::mpsc::Sender<Req>>> = OnceLock::new();
 fn submit(req: Req) -> bool {
     let tx = QUEUE.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<Req>();
-        _ = std::thread::Builder::new().name("grids-dupes".into()).spawn(move || {
+        _ = std::thread::Builder::new().name("latlat-dupes".into()).spawn(move || {
             for (main, gen, paths) in rx {
                 if DUP_GEN.load(Ordering::Relaxed) == gen {
                     worker(main, gen, paths);
@@ -401,7 +401,7 @@ mod tests {
         unsafe {
             let main = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, None, None).unwrap();
             let old = app(|a| std::mem::replace(&mut a.main, main));
-            let dir = std::env::temp_dir().join(format!("grids-dupes-test-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("latlat-dupes-test-{}", std::process::id()));
             _ = std::fs::create_dir_all(&dir);
             let big = vec![7u8; HEAD as usize + 10];
             let mut other = big.clone();

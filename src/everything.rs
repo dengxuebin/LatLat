@@ -7,7 +7,7 @@ use windows::Win32::UI::Controls::{
 
 // ---------- Everything search: the orange magnifier in the top toolbar, Ctrl+Shift+F ----------
 // Talks to a running Everything (voidtools, 1.4.1 or later) over its WM_COPYDATA IPC: no DLL, nothing installed
-// or started by Grids, and the button only shows while Everything's IPC window is there. The popup itself is the
+// or started by LatLat, and the button only shows while Everything's IPC window is there. The popup itself is the
 // reply window; each query carries its own reply id, so a late answer to an older query is simply dropped.
 
 const QUERY2: usize = 18; // EVERYTHING_IPC_COPYDATA_QUERY2W
@@ -89,7 +89,7 @@ fn ev<R>(f: impl FnOnce(&mut EvState) -> R) -> R {
 
 // ---------- pure parts (tested) ----------
 
-/// A sort code from grids.ini or anywhere: one of the header's eight, else name ascending.
+/// A sort code from latlat.ini or anywhere: one of the header's eight, else name ascending.
 pub(crate) fn ev_sort_ok(code: u32) -> u32 {
     if SORT_ASC.iter().any(|&a| code == a || code == a + 1) { code } else { 1 }
 }
@@ -295,7 +295,7 @@ pub(crate) fn ev_width(avail: i32, dpi: i32) -> i32 {
     (860 * dpi / 96).min(avail).max(420 * dpi / 96)
 }
 
-/// grids.ini's "0.42,0.7,0.84": three borders, in order, inside the row. Anything else: the default widths.
+/// latlat.ini's "0.42,0.7,0.84": three borders, in order, inside the row. Anything else: the default widths.
 pub(crate) fn ev_cols_parse(v: &str) -> Option<[f64; 3]> {
     let p: Vec<f64> = v.split(',').map(|x| x.trim().parse::<f64>()).collect::<std::result::Result<_, _>>().ok()?;
     let c: [f64; 3] = p.try_into().ok()?;
@@ -457,7 +457,7 @@ pub(crate) unsafe fn open_ev() {
     let at = fit(RECT { left: rc.left, top: rc.bottom + g.field.top, right: rc.left + g.w, bottom: rc.bottom + g.field.top + g.h }, mi.rcWork);
     let prev = GetFocus();
     let style = WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN;
-    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("GridsEv"), w!(""), style, at.left, at.top, g.w, g.h, Some(main), None, None, None) else {
+    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("LatLatEv"), w!(""), style, at.left, at.top, g.w, g.h, Some(main), None, None, None) else {
         return;
     };
     let square = DWMWCP_DONOTROUND;

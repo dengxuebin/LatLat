@@ -90,7 +90,7 @@ pub(crate) unsafe fn open_grid() {
     app(|a| (a.grid_preview, a.grid_drag, a.grid_preset) = (cur, None, None));
     let y = rc.bottom + 6 * dpi / 96;
     // hidden until a screen reader has its name (no role: it has no items to count)
-    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("GridsPicker"), w!(""), WS_POPUP, rc.left, y, g.w, g.h, Some(main), None, None, None) else {
+    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("LatLatPicker"), w!(""), WS_POPUP, rc.left, y, g.w, g.h, Some(main), None, None, None) else {
         return;
     };
     let square = DWMWCP_DONOTROUND;

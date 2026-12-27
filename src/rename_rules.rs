@@ -315,7 +315,7 @@ pub(crate) fn plan(items: &[Move], tmp: &dyn Fn(usize) -> String) -> Vec<Move> {
     first.into_iter().chain(direct).chain(last).collect()
 }
 
-// ---------- presets: one grids.ini line each, rename_preset=name|ext|rule|rule ... ----------
+// ---------- presets: one latlat.ini line each, rename_preset=name|ext|rule|rule ... ----------
 
 fn esc(s: &str) -> String {
     let mut o = String::new();
@@ -357,7 +357,7 @@ pub(crate) fn preset_text(name: &str, ext_too: bool, rules: &[Rule]) -> String {
     o
 }
 
-/// (name, extension included, rules). Rules of a kind this Grids doesn't know are left out.
+/// (name, extension included, rules). Rules of a kind this LatLat doesn't know are left out.
 pub(crate) fn parse_preset(v: &str) -> Option<(String, bool, Vec<Rule>)> {
     let mut it = v.split('|');
     let name = unesc(it.next()?.trim());
@@ -516,7 +516,7 @@ mod tests {
         assert_eq!(parse_preset("x|0|nope,1|case,1,1,0,0"), Some(("x".into(), false, vec![rule(Kind::Case, ["", "", "", ""], 1)])));
         assert_eq!(parse_preset(" |1"), None);
         assert_eq!(parse_preset("solo"), None);
-        // kept in grids.ini, never in a named session file
+        // kept in latlat.ini, never in a named session file
         let s = crate::Session { rn_presets: vec![t.clone()], ..Default::default() };
         assert_eq!(crate::Session::parse(&s.to_ini()).rn_presets, [t]);
         assert!(!s.snapshot().contains("rename_preset"));

@@ -4,7 +4,7 @@
 
 LatLat is an independent Windows desktop file-manager project derived from Grids. It aims to retain the strengths of native Windows Explorer views and file operations while building a more flexible pane-layout system, a complete theme system and reusable workspaces.
 
-> **Project status: early development.** This repository currently contains the imported Grids 0.7.10 baseline. The documentation now describes the LatLat project direction, but the runtime application name, icon, settings location and update endpoint have not yet been migrated.
+> **Project status: early development (0.1.0).** The application package, executable, window classes, single-instance namespace, Explorer integration labels and update feed now use the LatLat identity on the `latlat/identity-migration` branch. When no `latlat.ini` exists, LatLat can read an existing `grids.ini` beside the executable; it writes future settings to `latlat.ini` and leaves the original file untouched. Existing `.grids` and `.qdr` session files remain loadable; new sessions use `.latlat`. The inherited Grids application icon is temporary and will be replaced with LatLat branding. The freeform layout and complete theme system remain planned work.
 
 [简体中文](README.zh-CN.md)
 
@@ -21,15 +21,16 @@ These are project goals, not claims that the features are already implemented. S
 ## Current code baseline
 
 - Source: [`efww/grids`](https://github.com/efww/grids)
-- Baseline version: Grids 0.7.10
+- Imported baseline: Grids 0.7.10
 - Imported commit: [`68cf176`](https://github.com/efww/grids/commit/68cf1761539bbcd473d67cc10a74c395721f62f8)
+- LatLat development version: `0.1.0`
 - Technology: Rust and the Windows API, with native Windows Explorer views.
 
 The current layout engine remains the inherited columns-first Grids model; it is not yet the freeform layout planned for LatLat.
 
 ## Development
 
-See [Development Setup](docs/DEVELOPMENT.md) for cloning LatLat and configuring the original Grids repository as a local Git `upstream` remote.
+See [Development Setup](docs/DEVELOPMENT.md) for cloning LatLat, configuring the original Grids repository as a local Git `upstream` remote, and building the Windows application.
 
 ## Project documents
 

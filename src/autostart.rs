@@ -3,14 +3,14 @@ use windows::Win32::System::Recovery::{RegisterApplicationRestart, UnregisterApp
 use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ};
 
 // ---------- View > Start with Windows (minimized) ----------
-// HKCU Run value only (no admin rights). The registry is the only record, nothing in grids.ini.
+// HKCU Run value only (no admin rights). The registry is the only record, nothing in latlat.ini.
 
 /// The Run value's argument: start minimized and without taking the focus.
 pub(crate) const STARTUP_FLAG: &str = "--startup";
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 // Task Manager's Startup apps on/off switch for the same name
 const APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const RUN_NAME: &str = "Grids";
+const RUN_NAME: &str = "LatLat";
 // Windows skips Run commands longer than this
 const RUN_MAX: usize = 260;
 
@@ -61,7 +61,7 @@ unsafe fn approved_value() -> Option<Vec<u8>> {
     Some(buf[..(n as usize).min(64)].to_vec())
 }
 
-/// Checked in the View menu only when Windows will really start this exe: moved Grids or switched off in
+/// Checked in the View menu only when Windows will really start this exe: moved LatLat or switched off in
 /// Task Manager shows unchecked, and one click registers it again.
 pub(crate) unsafe fn autostart_on() -> bool {
     this_exe().is_some_and(|e| run_value().is_some_and(|c| run_owned(&c, &e))) && !approved_value().is_some_and(|d| approved_off(&d))
@@ -114,7 +114,7 @@ pub(crate) unsafe fn register_restart() {
 }
 
 /// The window is closed: a reboot while copies still finish (or the renamed old exe after an update)
-/// must not bring Grids back.
+/// must not bring LatLat back.
 pub(crate) unsafe fn unregister_restart() {
     _ = UnregisterApplicationRestart();
 }
@@ -159,7 +159,7 @@ fn still_late(path: &str) -> bool {
     path.is_empty() || path == THIS_PC
 }
 
-/// grids.ini keeps the folders of panes still waiting for their retry, not This PC.
+/// latlat.ini keeps the folders of panes still waiting for their retry, not This PC.
 pub(crate) fn keep_late(s: &Session, late: &[(usize, String)]) -> Session {
     let mut s = s.clone();
     for (i, p) in late {
@@ -176,19 +176,19 @@ mod tests {
 
     #[test]
     fn run_value_text() {
-        let exe = r"C:\Tools\Grids\grids.exe";
-        assert_eq!(run_command(exe), r#""C:\Tools\Grids\grids.exe" --startup"#);
+        let exe = r"C:\Tools\LatLat\latlat.exe";
+        assert_eq!(run_command(exe), r#""C:\Tools\LatLat\latlat.exe" --startup"#);
         assert!(run_owned(&run_command(exe), exe));
-        assert!(run_owned(r#"  "c:\tools\GRIDS\Grids.EXE" --STARTUP "#, exe)); // case and stray spaces
-        assert!(!run_owned(r#""D:\Old\grids.exe" --startup"#, exe)); // moved: another path
-        assert!(!run_owned(r"C:\Tools\Grids\grids.exe --startup", exe)); // no quotes
-        assert!(!run_owned(r#""C:\Tools\Grids\grids.exe""#, exe)); // no flag
-        assert!(run_owned(&run_command(r"C:\사용자\문서\grids.exe"), r"C:\사용자\문서\grids.exe"));
+        assert!(run_owned(r#"  "c:\tools\GRIDS\LatLat.EXE" --STARTUP "#, exe)); // case and stray spaces
+        assert!(!run_owned(r#""D:\Old\latlat.exe" --startup"#, exe)); // moved: another path
+        assert!(!run_owned(r"C:\Tools\LatLat\latlat.exe --startup", exe)); // no quotes
+        assert!(!run_owned(r#""C:\Tools\LatLat\latlat.exe""#, exe)); // no flag
+        assert!(run_owned(&run_command(r"C:\사용자\문서\latlat.exe"), r"C:\사용자\문서\latlat.exe"));
     }
 
     #[test]
     fn run_length_limit() {
-        let ok = format!(r"C:\{}\grids.exe", "a".repeat(260 - 25));
+        let ok = format!(r"C:\{}\latlat.exe", "a".repeat(260 - 25));
         assert_eq!(run_command(&ok).encode_utf16().count(), 260);
         assert!(run_fits(&run_command(&ok)));
         assert!(!run_fits(&run_command(&format!(r"C:\a{}", &ok[2..]))));

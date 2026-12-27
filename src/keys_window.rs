@@ -301,7 +301,7 @@ pub(crate) unsafe fn open_keys() {
     let width = keys_list_w(w, dpi);
     KEYS_LIST.set(Some(KeysList { g, rows, bands, all, other, texts, width, stacked, field, none: None, found }));
     let title = HSTRING::from(title);
-    let Ok(p) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("GridsKeys"), &title, WS_POPUP | WS_CLIPCHILDREN, x, y, w, h, Some(main), None, None, None) else {
+    let Ok(p) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("LatLatKeys"), &title, WS_POPUP | WS_CLIPCHILDREN, x, y, w, h, Some(main), None, None, None) else {
         KEYS_LIST.set(None);
         return;
     };

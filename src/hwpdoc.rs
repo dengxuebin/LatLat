@@ -1,5 +1,5 @@
 // HWP/HWPX pages for the preview, drawn by rhwp (MIT, github.com/edwardkim/rhwp). The document is laid out
-// once per worker visit; each page is written as its own small PDF under %TEMP%\grids-hwp when the preview
+// once per worker visit; each page is written as its own small PDF under %TEMP%\latlat-hwp when the preview
 // asks for it, and the PDF preview shows it like any other. One page at a time keeps the single preview worker
 // free: moving to another file waits for at most one page, never for the whole document.
 use std::cell::RefCell;
@@ -27,7 +27,7 @@ fn key(path: &str) -> Option<u64> {
 }
 
 fn dir() -> PathBuf {
-    std::env::temp_dir().join("grids-hwp")
+    std::env::temp_dir().join("latlat-hwp")
 }
 
 // Laid out documents are cheap to remake: anything older than a day goes when a new one is written.
@@ -40,7 +40,7 @@ fn sweep(d: &Path) {
     }
 }
 
-// How long each step took, in %TEMP%\grids-hwp\log.txt.
+// How long each step took, in %TEMP%\latlat-hwp\log.txt.
 pub(crate) fn log(line: String) {
     use std::io::Write;
     let d = dir();
@@ -301,7 +301,7 @@ mod tests {
     fn hwp_pages_on_windows() {
         unsafe { _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
         say!("HWPTEST fonts: batang={} malgun={}", has_font("batang.ttc"), has_font("malgun.ttf"));
-        let d = std::env::temp_dir().join("grids-hwp-test");
+        let d = std::env::temp_dir().join("latlat-hwp-test");
         _ = std::fs::create_dir_all(&d);
         let docs = ["21868765_별표2_보건소_분장사무.hwp", "21_언어_기출_편집가능본.hwp", "2025년 기부·답례품 실적 지자체 보고서_양식.hwpx"];
         let mut drawn = 0;
