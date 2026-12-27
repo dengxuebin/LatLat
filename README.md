@@ -1,6 +1,6 @@
 # LatLat
 
-> **Project status: early development (0.1.0).** LatLat is derived from Grids 0.7.10. New settings are written to `latlat.ini`; if it is absent, an existing `grids.ini` is read without moving, overwriting or deleting it. Existing `.grids` and `.qdr` sessions remain loadable; new sessions use `.latlat`. The inherited Grids icon is temporary. A tag-triggered GitHub Actions workflow is configured to publish updater-compatible ZIP and SHA-256 assets when a tag matches the package version; no release has been published yet. Freeform layouts and the complete theme system are still planned.
+> **Project status: early development (0.1.0).** LatLat is derived from Grids 0.7.10. New settings are written to `latlat.ini`; if it is absent, an existing `grids.ini` is read without moving, overwriting or deleting it. Existing `.grids` and `.qdr` sessions remain loadable; new sessions use `.latlat`. LatLat now generates its own multi-resolution application icon from the artwork in `build.rs`. A tag-triggered GitHub Actions workflow is configured to publish updater-compatible ZIP and SHA-256 assets when a tag matches the package version; no release has been published yet. Freeform layouts and the complete theme system are still planned.
 
 # LatLat
 
