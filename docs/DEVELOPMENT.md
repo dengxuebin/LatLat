@@ -39,7 +39,7 @@ The initial LatLat repository was imported from Grids at commit:
 
 `68cf1761539bbcd473d67cc10a74c395721f62f8` (Grids 0.7.10).
 
-The import retains the Git history. The `latlat/identity-migration` branch introduces the LatLat executable name and version, app/window identifiers, Windows integration labels, settings filename and updater endpoint. Settings are written to `latlat.ini`; if that file is absent, the program reads legacy `grids.ini` without changing it. Existing `.grids` and `.qdr` session files remain readable, while newly saved sessions use `.latlat`. The inherited application icon and a dedicated release-publishing workflow are still pending. See [the roadmap](../ROADMAP.md).
+The import retains the Git history. The `latlat/identity-migration` branch introduces the LatLat executable name and version, app/window identifiers, Windows integration labels, settings filename and updater endpoint. Settings are written to `latlat.ini`; if that file is absent, the program reads legacy `grids.ini` without changing it. Existing `.grids` and `.qdr` session files remain readable, while newly saved sessions use `.latlat`. The inherited application icon is still temporary. A tag-triggered workflow now publishes the updater-compatible release assets when a tag matches the Cargo package version. See [the roadmap](../ROADMAP.md).
 
 ## Build environment
 
