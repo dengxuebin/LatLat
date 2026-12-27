@@ -299,7 +299,7 @@ pub(crate) fn pane_geo(w: i32, h: i32, dpi: i32) -> PaneGeo {
 // pane_geo with the text growth, the tab strip and the focused field given rather than read: the bar and its pills
 // and buttons are `grow` px taller (widths stay; the vertical inset is the same), the tab strip too.
 // A narrow bar folds the way a browser toolbar or VS Code's command bar does, so nothing overlaps or thins to a thread:
-// the filter to its icon, then forward, ⇄, ★, back go (their keys still work), then the address. What stays keeps
+// the filter to its icon, then forward, ⇄, Refresh, ★, back go (their keys still work), then the address. What stays keeps
 // its shape; what goes is zero wide in its place (menus still open from there). From s(272) on, nothing folds.
 pub(crate) fn pane_geo_at(w: i32, h: i32, dpi: i32, grow: i32, tabs: bool, wide: Wide) -> PaneGeo {
     let s = |v: i32| v * dpi / 96;
@@ -644,17 +644,17 @@ mod tests {
         assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 564), (568, 592), (594, 618), (620, 770), (772, 796)].map(|(x0, x1)| r(x0, t, x1, b)));
         assert_eq!((p.tabs, p.view), (r(2, 30, 798, 56), r(2, 56, 798, 298)));
         let p = at(300, 96, Wide::No);
-        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 159), (163, 187), (189, 213), (215, 270), (272, 296)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 157), (161, 185), (187, 211), (213, 270), (272, 296)].map(|(x0, x1)| r(x0, t, x1, b)));
         let p = at(1200, 144, Wide::No);
         let (t, b) = (6, 39);
-        assert_eq!(row(&p), [(6, 33), (33, 69), (69, 105), (105, 141), (147, 849), (855, 891), (897, 933), (936, 1155), (1158, 1194)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(6, 33), (33, 69), (69, 105), (105, 141), (147, 846), (852, 888), (891, 927), (930, 1155), (1158, 1194)].map(|(x0, x1)| r(x0, t, x1, b)));
         assert_eq!((p.tabs, p.view), (r(3, 45, 1197, 84), r(3, 84, 1197, 297)));
 
         let on = |r: &RECT| r.right > r.left;
         for dpi in [96, 120, 144, 192] {
             let s = |v: i32| v * dpi / 96;
             for grow in [0, 6] {
-                let (mut seen, mut unfolded) = ([false; 8], false);
+                let (mut seen, mut unfolded) = ([false; 9], false);
                 for w in 40..=900 {
                     let no = pane_geo_at(w, 300, dpi, grow, true, Wide::No);
                     for wide in [Wide::No, Wide::Addr, Wide::Filt] {
@@ -664,7 +664,7 @@ mod tests {
                         let shown: Vec<RECT> = row(&p).into_iter().filter(on).collect();
                         assert!(shown.windows(2).all(|x| x[0].right <= x[1].left), "{ctx}");
                         assert!(shown.iter().all(|r| r.left >= 0 && r.right <= w), "{ctx}");
-                        assert!(p.btn.iter().chain([&p.fav]).all(|r| [0, s(24)].contains(&(r.right - r.left))), "{ctx}");
+                        assert!(p.btn.iter().chain([&p.refresh, &p.fav]).all(|r| [0, s(24)].contains(&(r.right - r.left))), "{ctx}");
                         let (aw, fw) = (p.addr.right - p.addr.left, p.filt.right - p.filt.left);
                         assert!(aw == 0 || aw >= s(24), "address {aw} {ctx}");
                         assert!(fw == 0 || fw == s(24) || fw >= s(48), "filter {fw} {ctx}");
@@ -672,7 +672,7 @@ mod tests {
                         assert_eq!((&p.btn[..3], p.num), (&no.btn[..3], no.num), "{ctx}");
                         if w >= s(272) {
                             assert_eq!((row(&p), fw >= s(48)), (row(&no), true), "nothing folds {ctx}");
-                            assert!(shown.len() == 8, "{ctx}");
+                            assert!(shown.len() == 9, "{ctx}");
                         }
                     }
                     // widening never hides what showed, nor folds the filter again
@@ -695,7 +695,7 @@ mod tests {
         assert_eq!((p.filt.left, p.filt.right, p.addr.right - p.addr.left), (32, 96, 0));
         // 150 px: no thread of an address or filter, and ⇄ clear of up
         let p = at(150, 96, Wide::No);
-        assert_eq!(row(&p).map(|r| r.right - r.left), [0, 24, 0, 24, 62, 0, 24, 0]);
+        assert_eq!(row(&p).map(|r| r.right - r.left), [0, 24, 0, 24, 62, 0, 0, 24, 0]);
     }
 
     #[test]
