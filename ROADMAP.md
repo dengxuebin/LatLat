@@ -28,7 +28,8 @@ Move from inherited Grids identity to a distinct LatLat application identity as 
 - [x] Read legacy `grids.ini` as a fallback when `latlat.ini` is absent; leave the original file untouched.
 - [x] Update Explorer integration labels/registry keys, startup registration name, tray/taskbar identity and session shortcut labels. Existing Grids registry entries are intentionally not deleted.
 - [x] Point update checks and LatLat release asset naming to `dengxuebin/LatLat`.
-- [x] Update the local build script and Windows CI executable names; release publication still needs a dedicated workflow.
+- [x] Update the local build script and Windows CI executable names.
+- [x] Add a tag-triggered release workflow that builds `latlat.exe`, publishes `latlat-v<version>-x64.zip` and generates `SHA256SUMS.txt` for the updater.
 - [ ] Replace the inherited application icon with LatLat branding.
 
 ## Stage 2 — Flexible pane layout system
