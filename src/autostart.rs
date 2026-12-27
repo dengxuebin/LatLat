@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn run_length_limit() {
-        let ok = format!(r"C:\{}\latlat.exe", "a".repeat(260 - 25));
+        let ok = format!(r"C:\{}\latlat.exe", "a".repeat(260 - 26));
         assert_eq!(run_command(&ok).encode_utf16().count(), 260);
         assert!(run_fits(&run_command(&ok)));
         assert!(!run_fits(&run_command(&format!(r"C:\a{}", &ok[2..]))));
