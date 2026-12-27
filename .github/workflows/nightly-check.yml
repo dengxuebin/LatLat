@@ -1,6 +1,9 @@
 # LatLat Nightly AI: every candidate change is pushed to ai-try/<n>, cross-built on Linux,
 # then launched on a real Windows runner. The loop only lands changes whose run passes.
 name: nightly-check
+concurrency:
+  group: latlat-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: ['main', 'ai-try/**']
