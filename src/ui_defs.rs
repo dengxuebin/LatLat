@@ -147,7 +147,7 @@ pub(crate) const ONE_LIGHT: Palette = Palette {
     text: 0x383A42,
     sub: 0x5B5F6A,
     warn: 0xE45649,
-    accents: [("하늘", 0x0184BC), ("그레이", 0xA0A1A7), ("라벤더", 0xA626A4), ("세이지", 0x50A14F), ("피치", 0x986801), ("로즈", 0xE45649)],
+    accents: [("하늘", 0x006A9E), ("그레이", 0xA0A1A7), ("라벤더", 0xA626A4), ("세이지", 0x50A14F), ("피치", 0x986801), ("로즈", 0xE85D52)],
 };
 
 pub(crate) const ONE_DARK: Palette = Palette {
@@ -156,7 +156,7 @@ pub(crate) const ONE_DARK: Palette = Palette {
     line: 0x3E4451,
     pill: 0x2C313A,
     text: 0xABB2BF,
-    sub: 0x858B98,
+    sub: 0x9AA3B2,
     warn: 0xE06C75,
     accents: [("하늘", 0x61AFEF), ("그레이", 0x5C6370), ("라벤더", 0xC678DD), ("세이지", 0x98C379), ("피치", 0xD19A66), ("로즈", 0xE06C75)],
 };
@@ -169,7 +169,7 @@ pub(crate) const NORD_LIGHT: Palette = Palette {
     text: 0x2E3440,
     sub: 0x4C566A,
     warn: 0xBF616A,
-    accents: [("하늘", 0x5E81AC), ("그레이", 0xA3AAB8), ("라벤더", 0xB48EAD), ("세이지", 0x7A9B78), ("피치", 0xD08770), ("로즈", 0xBF616A)],
+    accents: [("하늘", 0x8CA7C8), ("그레이", 0xA3AAB8), ("라벤더", 0xB48EAD), ("세이지", 0x7A9B78), ("피치", 0xD08770), ("로즈", 0xA94650)],
 };
 
 pub(crate) const NORD_DARK: Palette = Palette {
@@ -191,7 +191,7 @@ pub(crate) const DRACULA_LIGHT: Palette = Palette {
     text: 0x282A36,
     sub: 0x56586A,
     warn: 0xD13B45,
-    accents: [("하늘", 0x337C98), ("그레이", 0x9698A8), ("라벤더", 0x9060C4), ("세이지", 0x3D8C65), ("피치", 0xB36B27), ("로즈", 0xB4448D)],
+    accents: [("하늘", 0x337C98), ("그레이", 0x9698A8), ("라벤더", 0x9060C4), ("세이지", 0x2F704F), ("피치", 0x96541E), ("로즈", 0xB4448D)],
 };
 
 pub(crate) const DRACULA_DARK: Palette = Palette {
@@ -405,7 +405,7 @@ pub(crate) fn on_color(bg: u32) -> u32 {
 }
 
 fn plain_on_color(bg: u32) -> u32 {
-    if luma(bg) > 160.0 {
+    if contrast(INK, bg) >= contrast(0xFFFFFF, bg) {
         INK
     } else {
         0xFFFFFF
