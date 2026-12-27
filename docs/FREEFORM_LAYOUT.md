@@ -4,7 +4,7 @@
 
 LatLat should move from the inherited columns-first ratios to a **recursive binary split tree** (BSP-style workspace). It is a better fit than storing unrelated floating-point rectangles: every split produces two adjoining regions, so the layout remains tiled without overlaps or gaps when a divider moves.
 
-This is a design note, not an implemented feature. The current executable still uses the Grids columns-first model.
+This is a staged design and implementation note, not yet an integrated UI feature. The pure tree model is implemented and unit-tested in `src/layout_tree.rs`; the current executable still places panes with the Grids columns-first geometry.
 
 ## Model
 
