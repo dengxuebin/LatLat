@@ -388,6 +388,56 @@ pub(crate) fn drop_at(hit: Option<TabHit>, cur: usize, tabs: &[String]) -> DropA
     }
 }
 
+// A point in a pane's list body targets the folder displayed by that pane; header drops retain tab/open rules.
+pub(crate) fn pane_drop_at(
+    view: RECT,
+    x: i32,
+    y: i32,
+    hit: Option<TabHit>,
+    cur: usize,
+    tabs: &[String],
+    current: &str,
+) -> DropAt {
+    if inside(view, x, y) {
+        DropAt::Current(current.to_string())
+    } else {
+        drop_at(hit, cur, tabs)
+    }
+}
+
+#[cfg(test)]
+mod drop_tests {
+    use super::*;
+
+    #[test]
+    fn pane_body_targets_its_displayed_parent_folder() {
+        let view = RECT { left: 4, top: 56, right: 796, bottom: 596 };
+        let tabs = vec![r"C:\Target".to_string()];
+        assert_eq!(
+            pane_drop_at(view, 400, 200, None, 0, &tabs, r"C:\Target"),
+            DropAt::Current(r"C:\Target".to_string())
+        );
+        assert_eq!(
+            pane_drop_at(view, 4, 56, None, 0, &tabs, r"C:\Target"),
+            DropAt::Current(r"C:\Target".to_string())
+        );
+        assert_eq!(
+            pane_drop_at(view, 796, 200, None, 0, &tabs, r"C:\Target"),
+            DropAt::Open
+        );
+    }
+
+    #[test]
+    fn tab_drop_still_targets_the_folder_under_the_tab() {
+        let view = RECT { left: 0, top: 50, right: 500, bottom: 400 };
+        let tabs = vec![r"C:\Target".to_string(), r"C:\Target\Folder-B".to_string()];
+        assert_eq!(
+            pane_drop_at(view, 100, 25, Some(TabHit::Tab(1)), 0, &tabs, r"C:\Target"),
+            DropAt::Into(1, r"C:\Target\Folder-B".to_string())
+        );
+    }
+}
+
 // What the mouse shades in a pane's header: a tab, the current tab's ×, '+', or the filter pill's file-type icon.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum HeadHot {

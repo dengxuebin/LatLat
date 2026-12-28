@@ -2317,11 +2317,8 @@ impl PaneDrop {
         let pg = pane_geo(rc.right, rc.bottom, dpi);
         // The list body is a real folder drop surface: files dropped anywhere in its blank area go
         // into the folder this pane displays. Do not use Open here (that opens the dropped item's parent).
-        if inside(pg.view, p.x, p.y) {
-            return DropAt::Current(current);
-        }
         let hit = tab_hit(pg.tabs, list.len(), cur, p.x, p.y, dpi);
-        drop_at(hit, cur, &list)
+        pane_drop_at(pg.view, p.x, p.y, hit, cur, &list, &current)
     }
     // Shades tab k as the mouse does (None: off again).
     unsafe fn light(&self, k: Option<usize>) {
