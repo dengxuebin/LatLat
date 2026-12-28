@@ -248,10 +248,13 @@ jobs:
             if ($sourceHwnd -eq [IntPtr]::Zero) { throw 'Source Explorer top-level HWND is zero' }
             $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $half = [int]($screen.Width / 2)
+            # LatLat goes on the left and Explorer on the right. On the 1024px CI desktop,
+            # LatLat's minimum pane width is wider than half the screen; putting it on the right
+            # would push the Folder-A row centre beyond the physical screen boundary.
             [void][DropUi]::ShowWindow($p.MainWindowHandle, 9)
-            [void][DropUi]::SetWindowPos($p.MainWindowHandle, [IntPtr]::Zero, $half, 0, $screen.Width - $half, $screen.Height, 0x0040)
+            [void][DropUi]::SetWindowPos($p.MainWindowHandle, [IntPtr]::Zero, 0, 0, $half, $screen.Height, 0x0040)
             [void][DropUi]::ShowWindow($sourceHwnd, 9)
-            [void][DropUi]::SetWindowPos($sourceHwnd, [IntPtr]::Zero, 0, 0, $half, $screen.Height, 0x0040)
+            [void][DropUi]::SetWindowPos($sourceHwnd, [IntPtr]::Zero, $half, 0, $screen.Width - $half, $screen.Height, 0x0040)
             [void][DropUi]::SetForegroundWindow($sourceHwnd)
             Start-Sleep -Seconds 1
 
