@@ -437,7 +437,7 @@ jobs:
               [int](($sourceGapRect.Top + $sourceGapRect.Bottom) / 2),
               $gap.X,
               $gap.Y,
-              $true,
+              $false,
               (Join-Path $PWD 'gap-cursor.png'))
             if (Test-Path $diagPath) {
               'DROP DIAGNOSTICS AFTER GAP BEGIN'
@@ -457,7 +457,11 @@ jobs:
             if ((Test-Path (Join-Path $folderA 'to-gap.txt')) -or (Test-Path (Join-Path $folderB 'to-gap.txt'))) {
               throw 'Inter-folder gap drop was incorrectly routed into Folder-A or Folder-B'
             }
+            if (!(Test-Path (Join-Path $source 'to-gap.txt'))) {
+              throw 'Default inter-folder gap drop did not preserve the source file (expected copy)'
+            }
             'BEHAVIOR drag_inter_folder_gap_to_parent: PASS'
+            'BEHAVIOR gap_default_copy_source_kept: PASS'
 
             # Re-read the visible items after the view switch and parent-folder copy, so the next
             # blank-area drop is placed below the actual last icon (not the old Details-view rows).
