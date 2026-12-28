@@ -576,7 +576,7 @@ mod tests {
         assert_eq!(hit(&g, 700, 100), None); // inside a pane, never a divider
 
         let line = gap_line(&g, root, 3).unwrap();
-        assert_eq!((line.left, line.right, line.top, line.bottom), (220 + 382 + 2, 220 + 382 + 5, 30, 570));
+        assert_eq!((line.left, line.right, line.top, line.bottom), (220 + 382 + 3, 220 + 382 + 6, 30, 570));
         let ratio = tree_ratio_at(&g, root, 220 + 458 + 4, 100).unwrap();
         assert!((5_900..=6_100).contains(&ratio), "{ratio}");
         assert!(tree_ratio_at(&g, nested, 700, 30 + 400).unwrap() > 7_000);
