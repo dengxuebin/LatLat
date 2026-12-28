@@ -443,6 +443,12 @@ jobs:
               $cursorGraphics.ReleaseHdc($cursorHdc)
               $cursorBitmap.Save((Join-Path $PWD 'gap-cursor.png'), [System.Drawing.Imaging.ImageFormat]::Png)
               $cursorGraphics.Dispose(); $cursorBitmap.Dispose()
+              $screenBounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $dragScreen = [System.Drawing.Bitmap]::new($screenBounds.Width, $screenBounds.Height)
+              $dragGraphics = [System.Drawing.Graphics]::FromImage($dragScreen)
+              $dragGraphics.CopyFromScreen($screenBounds.Location, [System.Drawing.Point]::Empty, $screenBounds.Size)
+              $dragScreen.Save((Join-Path $PWD 'gap-drag-screen.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+              $dragGraphics.Dispose(); $dragScreen.Dispose()
               "BEHAVIOR gap cursor: flags=0x$('{0:X}' -f $cursorInfo.flags) hCursor=0x$('{0:X}' -f $cursorInfo.hCursor.ToInt64()) screen=($($cursorInfo.ptScreenPos.X),$($cursorInfo.ptScreenPos.Y))"
             } finally {
               [DropUi]::EndDrag($false)
