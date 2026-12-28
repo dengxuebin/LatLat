@@ -365,6 +365,8 @@ pub(crate) enum DropAt {
     Into(usize, String),
     // blank space in the Explorer list: into the folder currently displayed by this pane (the row's parent)
     Background(String),
+    // a folder row in the Explorer list: into that child folder, as in the native Shell view
+    Row(String),
     // another tab of a shell place (This PC, a library, the Recycle Bin …): nothing, rather than opening here
     Refuse,
     // the current tab, '+', the strip's empty end, the fields and buttons: open the dropped folder in this pane (#36)
