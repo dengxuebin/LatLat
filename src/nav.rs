@@ -2322,7 +2322,8 @@ impl Relay {
 #[implement(IDropTarget)]
 pub(crate) struct PaneDrop {
     pub(crate) slot: Arc<AtomicUsize>,
-    pub(crate) hwnd: HWND,
+    pub(crate) hwnd: HWND,        // pane header; used for header geometry and queued opens
+    pub(crate) target_hwnd: HWND, // HWND registered with OLE (header or deepest Explorer list)
     pub(crate) ok: Cell<bool>, // the data being dragged holds shell items
     pub(crate) helper: Option<IDropTargetHelper>,
     pub(crate) relay: Relay,    // over another tab: passed on to that tab's folder
@@ -2430,7 +2431,7 @@ impl IDropTarget_Impl for PaneDrop_Impl {
             self.relay.begin(&d, *effect);
             self.route(keys, pt, effect);
             if let Some(hp) = &self.helper {
-                _ = hp.DragEnter(self.hwnd, d.as_ref(), &POINT { x: pt.x, y: pt.y }, *effect);
+                _ = hp.DragEnter(self.target_hwnd, d.as_ref(), &POINT { x: pt.x, y: pt.y }, *effect);
             }
         }
         Ok(())
