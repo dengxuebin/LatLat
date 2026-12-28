@@ -1240,7 +1240,7 @@ pub(crate) unsafe fn drop_folder_at(view: HWND, pt: POINT, current_path: &str) -
     _ = VariantClear(&mut child);
     let name = name?;
     let name = name.trim();
-    if name.is_empty() || name == "." || name == ".." || name.contains(['\\', '/']) {
+    if name.is_empty() || name == "." || name == ".." || name.contains('\\') || name.contains('/') {
         return None;
     }
     let candidate = Path::new(current_path).join(name);
