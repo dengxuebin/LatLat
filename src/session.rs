@@ -1230,6 +1230,7 @@ mod tests {
             accent: 0x02AB34, // leading zeros pin the 6-digit {:06X} form in ini_format_pinned
             accent_dark: 0x004C8D,
             accent_sys: true,
+            theme: 3,
             dark: true,
             follow: true,
             dblup: false,
@@ -1588,6 +1589,7 @@ mod tests {
             accent: 0x010203,
             accent_dark: 0x040506,
             accent_sys: false,
+            theme: 2,
             dark: false,
             follow: false,
             dblup: true,
