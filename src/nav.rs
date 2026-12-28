@@ -2461,7 +2461,21 @@ pub(crate) unsafe fn register_view_drop(i: usize) {
     } else {
         find_descendant_class(view, "SysListView32")
     };
-    if list.0.is_null() || list == old {
+    if list.0.is_null() {
+        return;
+    }
+    // On the first navigation, ExplorerBrowser can create the DirectUI HWND before its host pane
+    // has received its final rectangle. RegisterDragDrop on that zero-sized placeholder succeeds,
+    // but OLE never routes pointer drops to it after layout. Wait for the real list bounds; layout_pane
+    // calls register_view_drop again after SetRect has sized the ExplorerBrowser.
+    let mut list_rect = RECT::default();
+    _ = GetWindowRect(list, &mut list_rect);
+    if list_rect.right <= list_rect.left || list_rect.bottom <= list_rect.top {
+        drop_diag(format!("REGISTER deferred pane={i} list={list:?} rect=({},{},{},{})",
+            list_rect.left, list_rect.top, list_rect.right, list_rect.bottom));
+        return;
+    }
+    if list == old {
         return;
     }
     if !old.0.is_null() {
