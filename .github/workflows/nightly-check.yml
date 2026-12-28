@@ -146,6 +146,7 @@ jobs:
           Add-Type @"
           using System;
           using System.Text;
+          using System.Collections.Generic;
           using System.Runtime.InteropServices;
           public static class DropUi {
             public delegate bool EnumProc(IntPtr h, IntPtr l);
@@ -210,6 +211,24 @@ jobs:
               GC.KeepAlive(cb);
               return found;
             }
+            public static IntPtr[] FindDescendants(IntPtr parent, string wanted) {
+              var found = new List<IntPtr>();
+              EnumProc cb = (h, l) => {
+                var s = new StringBuilder(128);
+                GetClassNameW(h, s, s.Capacity);
+                if (String.Equals(s.ToString(), wanted, StringComparison.Ordinal)) found.Add(h);
+                return true;
+              };
+              EnumChildWindows(parent, cb, IntPtr.Zero);
+              GC.KeepAlive(cb);
+              return found.ToArray();
+            }
+            public static void ClickAt(int x, int y) {
+              SetCursorPos(x, y); Sleep(120);
+              mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+              mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+              Sleep(180);
+            }
             [StructLayout(LayoutKind.Sequential)] public struct CURSORINFO {
               public int cbSize, flags; public IntPtr hCursor; public POINT ptScreenPos;
             }
@@ -256,20 +275,24 @@ jobs:
           $diagPath = Join-Path $env:TEMP 'LatLat-drop-diag.log'
           Remove-Item $diagPath -Force -ErrorAction SilentlyContinue
           $env:LATLAT_DROP_DIAG = '1'
-          $p = Start-Process -FilePath .\LatLat.exe -ArgumentList "`"$target`"" -PassThru
+          $p = Start-Process -FilePath .\LatLat.exe -ArgumentList ('"' + $source + '" "' + $target + '"') -PassThru
           try {
             Start-Sleep -Seconds 8
             $p.Refresh()
             if ($p.HasExited -or $p.MainWindowHandle -eq 0) { throw 'LatLat did not create a main window' }
             [void][DropUi]::ShowWindow($p.MainWindowHandle, 3)
             Start-Sleep -Seconds 2
-            $pane = [DropUi]::FindDescendant($p.MainWindowHandle, 'LatLatPane')
-            if ($pane -eq [IntPtr]::Zero) { throw 'LatLatPane not found' }
+            $panes = [DropUi]::FindDescendants($p.MainWindowHandle, 'LatLatPane')
+            if ($panes.Length -lt 2) { throw "Expected source and target LatLat panes; found $($panes.Length)" }
+            $sourcePane = $panes[0]
+            $pane = $panes[1]
+            $sourceList = [DropUi]::FindDescendant($sourcePane, 'DirectUIHWND')
+            if ($sourceList -eq [IntPtr]::Zero) { $sourceList = [DropUi]::FindDescendant($sourcePane, 'SysListView32') }
             $list = [DropUi]::FindDescendant($pane, 'DirectUIHWND')
             if ($list -eq [IntPtr]::Zero) { $list = [DropUi]::FindDescendant($pane, 'SysListView32') }
-            if ($list -eq [IntPtr]::Zero) { throw 'Explorer item-list HWND not found' }
+            if ($sourceList -eq [IntPtr]::Zero -or $list -eq [IntPtr]::Zero) { throw 'Source or target Explorer item-list HWND not found' }
 
-            $itemCondition = [System.Windows.Automation.PropertyCondition]::new(
+          $itemCondition = [System.Windows.Automation.PropertyCondition]::new(
               [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
               [System.Windows.Automation.ControlType]::ListItem)
             $targetList = [System.Windows.Automation.AutomationElement]::FromHandle($list)
@@ -286,47 +309,23 @@ jobs:
             $folderRect = $folderItem.Current.BoundingRectangle
             "BEHAVIOR drop target row: name='$($folderItem.Current.Name)' bounds=[$($folderRect.Left),$($folderRect.Top),$($folderRect.Right),$($folderRect.Bottom)] list=$list"
 
-            Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') -ArgumentList "`"$source`"" | Out-Null
-            $sourceWindow = $null; $sourceItem = $null
-            for ($attempt = 0; $attempt -lt 30 -and $null -eq $sourceItem; $attempt++) {
-              $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
-                [System.Windows.Automation.TreeScope]::Children,
-                [System.Windows.Automation.Condition]::TrueCondition)
-              foreach ($window in $windows) {
-                try {
-                  $items = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)
-                  foreach ($item in $items) {
-                    if ($item.Current.Name.StartsWith('to-folder', [StringComparison]::OrdinalIgnoreCase)) { $sourceWindow = $window; $sourceItem = $item; break }
-                  }
-                  if ($null -ne $sourceItem) { break }
-                } catch {}
-              }
-              if ($null -eq $sourceItem) { Start-Sleep -Seconds 1 }
+            $sourceWindow = [System.Windows.Automation.AutomationElement]::FromHandle($sourceList)
+            $sourceItems = $sourceWindow.FindAll([System.Windows.Automation.TreeScope]::Children, $itemCondition)
+            $sourceItem = $null
+            foreach ($item in $sourceItems) {
+              if ($item.Current.Name.StartsWith('to-folder', [StringComparison]::OrdinalIgnoreCase)) { $sourceItem = $item; break }
             }
-            if ($null -eq $sourceItem) { throw 'Source Explorer file row not found through UI Automation' }
+            if ($null -eq $sourceItem) { throw 'Source LatLat pane file row not found through UI Automation' }
 
-            # Keep the source Explorer and target LatLat windows side-by-side. Previously both were
-            # maximized and Explorer was foreground, so the simulated pointer ended over Explorer's
-            # own list and the file was copied back into Source instead of reaching LatLat.
-            $sourceHwnd = [IntPtr]$sourceWindow.Current.NativeWindowHandle
-            if ($sourceHwnd -eq [IntPtr]::Zero) { throw 'Source Explorer top-level HWND is zero' }
+            # Both drag source and target are the two Shell views hosted inside this LatLat window.
+            $sourceHwnd = $p.MainWindowHandle
             $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $half = [int]($screen.Width / 2)
-            # LatLat goes on the left and Explorer on the right. On the 1024px CI desktop,
-            # LatLat's minimum pane width is wider than half the screen; putting it on the right
-            # would push the Folder-A row centre beyond the physical screen boundary.
-            [void][DropUi]::ShowWindow($p.MainWindowHandle, 9)
-            [void][DropUi]::SetWindowPos($p.MainWindowHandle, [IntPtr]::Zero, 0, 0, $half, $screen.Height, 0x0040)
-            [void][DropUi]::ShowWindow($sourceHwnd, 9)
-            [void][DropUi]::SetWindowPos($sourceHwnd, [IntPtr]::Zero, $half, 0, $screen.Width - $half, $screen.Height, 0x0040)
-            [void][DropUi]::SetForegroundWindow($sourceHwnd)
-            Start-Sleep -Seconds 1
-
-            # Refresh screen-space UIA rectangles after moving both windows.
+            [void][DropUi]::SetForegroundWindow($p.MainWindowHandle)
+            Start-Sleep -Milliseconds 500
             $folderRect = $folderItem.Current.BoundingRectangle
             $sourceRect = $sourceItem.Current.BoundingRectangle
             $targetBounds = [DropUi]::WindowRect($list)
-            $sourceBounds = [DropUi]::WindowRect($sourceHwnd)
+            $sourceBounds = [DropUi]::WindowRect($sourceList)
             # UIA may report an item's full logical row even where the child HWND clips it.
             # Drop only inside the intersection of the row and the actual registered HWND.
             $targetLeft = [math]::Max($folderRect.Left, $targetBounds.Left)
@@ -380,9 +379,8 @@ jobs:
             }
             'BEHAVIOR drag_folder_row: PASS'
 
-            # Switch the Target pane to Medium icons. This creates a genuine empty region between
-            # the two folder items, unlike Details view where full-width row rectangles can touch.
-            [void][DropUi]::SetForegroundWindow($p.MainWindowHandle)
+            # Focus the target pane before switching only its Shell view to Medium icons.
+            [DropUi]::ClickAt([int]($folderRect.Left + 70), [int](($folderRect.Top + $folderRect.Bottom) / 2))
             [DropUi]::MediumIconView()
             Start-Sleep -Seconds 2
             $targetList = [System.Windows.Automation.AutomationElement]::FromHandle($list)
