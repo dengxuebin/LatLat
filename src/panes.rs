@@ -1267,20 +1267,48 @@ unsafe fn accessible_names_at_point(list: HWND, pt: POINT) -> Vec<String> {
     names
 }
 
-// A filesystem folder row under the pointer. Resolve its accessible name against the pane's
-// current directory. Non-folder rows and the gaps between rows intentionally return None, letting
-// PaneDrop route those positions to the current directory instead.
+// Query the real Windows UI Automation list-item rectangles first. Explorer's DirectUI
+// implementation exposes rows more consistently through UIA than through a point-only MSAA role
+// query; this mirrors the tested hit-test strategy used by MultiExplorer.
+unsafe fn automation_name_at_point(list: HWND, pt: POINT) -> Option<String> {
+    let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+    let root = automation.ElementFromHandle(list).ok()?;
+    let value = VARIANT::from(UIA_ListItemControlTypeId.0);
+    let condition = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &value).ok()?;
+    let items = root.FindAll(TreeScope_Children, &condition).ok()?;
+    let count = items.Length().ok()?;
+    for index in 0..count {
+        let item = items.GetElement(index).ok()?;
+        let rect = item.CurrentBoundingRectangle().ok()?;
+        if rect.left <= pt.x && pt.x < rect.right && rect.top <= pt.y && pt.y < rect.bottom {
+            let name = item.CurrentName().ok()?.to_string();
+            if !name.trim().is_empty() {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+// A filesystem folder row under the pointer. UIA is primary; the list-root MSAA tree and
+// AccessibleObjectFromPoint are compatibility fallbacks. The filesystem check is definitive:
+// only a real child directory is treated as a folder target.
 pub(crate) unsafe fn drop_folder_at(view: HWND, pt: POINT, current_path: &str) -> Option<String> {
     if !disk_folder(current_path) {
         return None;
     }
     let hit = WindowFromPoint(pt);
     let list = view_list_from(view, hit)?;
-    let mut names = accessible_names_at_point(list, pt);
+    let mut names = Vec::new();
+
+    if let Some(name) = automation_name_at_point(list, pt) {
+        names.push(name);
+    }
+    names.extend(accessible_names_at_point(list, pt));
 
     // Some Shell versions return the row directly from AccessibleObjectFromPoint but do not expose
-    // it from the list root's accHitTest. Keep this as a fallback, but don't require one specific
-    // MSAA role value: the filesystem lookup below is the definitive folder-row check.
+    // it from the list root's UIA/MSAA child tree. Keep this final fallback without depending on one
+    // exact role value.
     if names.is_empty() {
         let mut acc: Option<IAccessible> = None;
         let mut child = VARIANT::default();
