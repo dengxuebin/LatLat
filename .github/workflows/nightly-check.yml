@@ -139,6 +139,142 @@ jobs:
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$PWD\behavior.png")
           Stop-Process -Id $p.Id -Force
+      - name: Drag from Explorer onto a folder row and list background
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          Add-Type @"
+          using System;
+          using System.Text;
+          using System.Threading;
+          using System.Runtime.InteropServices;
+          public static class DropUi {
+            public delegate bool EnumProc(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
+            [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+            public static IntPtr FindDescendant(IntPtr parent, string wanted) {
+              IntPtr found = IntPtr.Zero;
+              EnumProc cb = (h, l) => {
+                var s = new StringBuilder(128);
+                GetClassNameW(h, s, s.Capacity);
+                if (String.Equals(s.ToString(), wanted, StringComparison.Ordinal)) { found = h; return false; }
+                return true;
+              };
+              EnumChildWindows(parent, cb, IntPtr.Zero);
+              GC.KeepAlive(cb);
+              return found;
+            }
+            public static void Drag(int sx, int sy, int tx, int ty, bool ctrl) {
+              SetCursorPos(sx, sy); Thread.Sleep(400);
+              if (ctrl) keybd_event(0x11, 0, 0, UIntPtr.Zero);
+              mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); Thread.Sleep(250);
+              for (int n = 1; n <= 20; n++) {
+                SetCursorPos(sx + (tx - sx) * n / 20, sy + (ty - sy) * n / 20);
+                Thread.Sleep(35);
+              }
+              Thread.Sleep(500);
+              mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); Thread.Sleep(500);
+              if (ctrl) keybd_event(0x11, 0, 0x0002, UIntPtr.Zero);
+            }
+          }
+          "@
+          $base = Join-Path $env:TEMP 'latlat-ole-drop-test'
+          $source = Join-Path $base 'Source'
+          $target = Join-Path $base 'Target'
+          $folderA = Join-Path $target 'Folder-A'
+          $folderB = Join-Path $target 'Folder-B'
+          New-Item -ItemType Directory -Force -Path $source,$folderA,$folderB | Out-Null
+          Set-Content -Path (Join-Path $source 'to-folder.txt') -Value 'folder row drop'
+          Set-Content -Path (Join-Path $source 'to-target.txt') -Value 'background drop'
+          $p = Start-Process -FilePath .\latlat.exe -ArgumentList "`"$target`"" -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $p.Refresh()
+            if ($p.HasExited -or $p.MainWindowHandle -eq 0) { throw 'LatLat did not create a main window' }
+            [void][DropUi]::ShowWindow($p.MainWindowHandle, 3)
+            Start-Sleep -Seconds 2
+            $pane = [DropUi]::FindDescendant($p.MainWindowHandle, 'LatLatPane')
+            if ($pane -eq [IntPtr]::Zero) { throw 'LatLatPane not found' }
+            $list = [DropUi]::FindDescendant($pane, 'DirectUIHWND')
+            if ($list -eq [IntPtr]::Zero) { $list = [DropUi]::FindDescendant($pane, 'SysListView32') }
+            if ($list -eq [IntPtr]::Zero) { throw 'Explorer item-list HWND not found' }
+
+            $itemCondition = [System.Windows.Automation.PropertyCondition]::new(
+              [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+              [System.Windows.Automation.ControlType]::ListItem)
+            $targetList = [System.Windows.Automation.AutomationElement]::FromHandle($list)
+            $targetItems = $targetList.FindAll([System.Windows.Automation.TreeScope]::Children, $itemCondition)
+            $folderItem = $null
+            $bottom = 0.0
+            foreach ($item in $targetItems) {
+              $name = $item.Current.Name
+              $rect = $item.Current.BoundingRectangle
+              if ($rect.Bottom -gt $bottom) { $bottom = $rect.Bottom }
+              if ($name -eq 'Folder-A' -or $name.StartsWith('Folder-A,', [StringComparison]::OrdinalIgnoreCase)) { $folderItem = $item }
+            }
+            if ($null -eq $folderItem) { throw ("Folder-A UIA row not found; rows: " + (($targetItems | ForEach-Object { $_.Current.Name }) -join '; ')) }
+            $folderRect = $folderItem.Current.BoundingRectangle
+
+            Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') -ArgumentList "`"$source`"" | Out-Null
+            $sourceWindow = $null; $sourceItem = $null
+            for ($attempt = 0; $attempt -lt 30 -and $null -eq $sourceItem; $attempt++) {
+              $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+                [System.Windows.Automation.TreeScope]::Children,
+                [System.Windows.Automation.Condition]::TrueCondition)
+              foreach ($window in $windows) {
+                try {
+                  $items = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)
+                  foreach ($item in $items) {
+                    if ($item.Current.Name -eq 'to-folder.txt') { $sourceWindow = $window; $sourceItem = $item; break }
+                  }
+                  if ($null -ne $sourceItem) { break }
+                } catch {}
+              }
+              if ($null -eq $sourceItem) { Start-Sleep -Seconds 1 }
+            }
+            if ($null -eq $sourceItem) { throw 'Source Explorer file row not found through UI Automation' }
+            $sourceRect = $sourceItem.Current.BoundingRectangle
+            [void][DropUi]::SetForegroundWindow([IntPtr]$sourceWindow.Current.NativeWindowHandle)
+            Start-Sleep -Milliseconds 500
+            [DropUi]::Drag(
+              [int](($sourceRect.Left + $sourceRect.Right) / 2),
+              [int](($sourceRect.Top + $sourceRect.Bottom) / 2),
+              [int](($folderRect.Left + $folderRect.Right) / 2),
+              [int](($folderRect.Top + $folderRect.Bottom) / 2),
+              $true)
+            $folderResult = Join-Path $folderA 'to-folder.txt'
+            for ($attempt = 0; $attempt -lt 15 -and !(Test-Path $folderResult); $attempt++) { Start-Sleep -Seconds 1 }
+            if (!(Test-Path $folderResult)) { throw 'OLE drag onto Folder-A did not place the file in Folder-A' }
+            'BEHAVIOR drag_folder_row: PASS'
+
+            # Drop a second file below the last visible item, still inside the Explorer list.
+            $listRect = $targetList.Current.BoundingRectangle
+            $blankY = [int][math]::Min($bottom + 24, $listRect.Bottom - 24)
+            if ($blankY -le $bottom -or $blankY -ge $listRect.Bottom) { throw "No usable blank list area: bottom=$bottom list=$($listRect.Bottom)" }
+            $sourceItem2 = $null
+            $sourceItems2 = $sourceWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)
+            foreach ($item in $sourceItems2) { if ($item.Current.Name -eq 'to-target.txt') { $sourceItem2 = $item; break } }
+            if ($null -eq $sourceItem2) { throw 'Second source file row not found' }
+            $sourceRect2 = $sourceItem2.Current.BoundingRectangle
+            [void][DropUi]::SetForegroundWindow([IntPtr]$sourceWindow.Current.NativeWindowHandle)
+            [DropUi]::Drag(
+              [int](($sourceRect2.Left + $sourceRect2.Right) / 2),
+              [int](($sourceRect2.Top + $sourceRect2.Bottom) / 2),
+              [int](($listRect.Left + $listRect.Right) / 2),
+              $blankY,
+              $true)
+            $backgroundResult = Join-Path $target 'to-target.txt'
+            for ($attempt = 0; $attempt -lt 15 -and !(Test-Path $backgroundResult); $attempt++) { Start-Sleep -Seconds 1 }
+            if (!(Test-Path $backgroundResult)) { throw 'OLE drag onto blank list area did not place the file in Target' }
+            'BEHAVIOR drag_list_background: PASS'
+          } finally {
+            if ($null -ne $p -and !$p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
       - name: Pane numbers in 3x3 at the boundary width and in 4x4 (10-16)
         shell: pwsh
         run: |
