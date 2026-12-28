@@ -1153,13 +1153,13 @@ pub(crate) fn next_click(prev: Option<Click>, now: Click, bg: bool, ms: u32, cx:
 }
 
 // The list itself is background, and so may a row be: a row reports ROLE_SYSTEM_LISTITEM across all its columns,
-// yet without full-row select only the name is the item, so its date and size cells are empty space. confirm()
-// tells them apart after the click: a press on the name selects or opens it. Group headers, collapse buttons and
-// column headers are never background. The column header bar is a list too, a strip along the top: its gaps and
-// the dividers between columns (double-click: fit the width) report it, so a list counts only when it is most of
-// the window (`h` its height, `list_h` the window's).
+// yet without full-row select only the name is the item, so its date and size cells are empty space. Empty space
+// in some DirectUI builds is exposed as ROLE_SYSTEM_CLIENT rather than ROLE_SYSTEM_LIST. Group headers, collapse
+// buttons and column headers are never background. The column header bar is a list too, a strip along the top:
+// its gaps and dividers report it, so a list/client counts only when it is most of the window
+// (`h` its accessible height, `list_h` the list control's height).
 pub(crate) fn bg_role(role: u32, h: i32, list_h: i32) -> bool {
-    role == ROLE_SYSTEM_LISTITEM || role == ROLE_SYSTEM_LIST && h * 2 > list_h
+    role == ROLE_SYSTEM_LISTITEM || matches!(role, ROLE_SYSTEM_LIST | ROLE_SYSTEM_CLIENT) && h * 2 > list_h
 }
 
 // The generation is read before the probe and again after it: a navigation during the probe voids it.
