@@ -393,12 +393,13 @@ pub(crate) fn pane_drop_at(
     view: RECT,
     x: i32,
     y: i32,
+    list_gap: bool,
     hit: Option<TabHit>,
     cur: usize,
     tabs: &[String],
     current: &str,
 ) -> DropAt {
-    if inside(view, x, y) {
+    if list_gap && inside(view, x, y) {
         DropAt::Current(current.to_string())
     } else {
         drop_at(hit, cur, tabs)
@@ -423,6 +424,16 @@ mod drop_tests {
         );
         assert_eq!(
             pane_drop_at(view, 796, 200, None, 0, &tabs, r"C:\Target"),
+            DropAt::Open
+        );
+    }
+
+    #[test]
+    fn list_item_is_not_mistaken_for_a_parent_folder_gap() {
+        let view = RECT { left: 4, top: 56, right: 796, bottom: 596 };
+        let tabs = vec![r"C:\Target".to_string()];
+        assert_eq!(
+            pane_drop_at(view, 400, 200, false, None, 0, &tabs, r"C:\Target"),
             DropAt::Open
         );
     }
