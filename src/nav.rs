@@ -2634,7 +2634,8 @@ impl IDropTarget_Impl for PaneDrop_Impl {
             self.relay.begin(&d, *effect);
             self.route(keys, pt, effect);
             if let Some(hp) = &self.helper {
-                _ = hp.DragEnter(self.target_hwnd, d.as_ref(), &POINT { x: pt.x, y: pt.y }, *effect);
+                let helper_result = hp.DragEnter(self.target_hwnd, d.as_ref(), &POINT { x: pt.x, y: pt.y }, *effect);
+                drop_diag(format!("HELPER_ENTER hwnd={:?} result={helper_result:?} effect={:#x}", self.target_hwnd, (*effect).0));
             }
         }
         Ok(())
@@ -2643,7 +2644,8 @@ impl IDropTarget_Impl for PaneDrop_Impl {
         unsafe {
             self.route(keys, pt, effect);
             if let Some(hp) = &self.helper {
-                _ = hp.DragOver(&POINT { x: pt.x, y: pt.y }, *effect);
+                let helper_result = hp.DragOver(&POINT { x: pt.x, y: pt.y }, *effect);
+                drop_diag(format!("HELPER_OVER hwnd={:?} result={helper_result:?} effect={:#x}", self.target_hwnd, (*effect).0));
             }
         }
         Ok(())
