@@ -415,15 +415,15 @@ mod drop_tests {
         let view = RECT { left: 4, top: 56, right: 796, bottom: 596 };
         let tabs = vec![r"C:\Target".to_string()];
         assert_eq!(
-            pane_drop_at(view, 400, 200, None, 0, &tabs, r"C:\Target"),
+            pane_drop_at(view, 400, 200, true, None, 0, &tabs, r"C:\Target"),
             DropAt::Current(r"C:\Target".to_string())
         );
         assert_eq!(
-            pane_drop_at(view, 4, 56, None, 0, &tabs, r"C:\Target"),
+            pane_drop_at(view, 4, 56, true, None, 0, &tabs, r"C:\Target"),
             DropAt::Current(r"C:\Target".to_string())
         );
         assert_eq!(
-            pane_drop_at(view, 796, 200, None, 0, &tabs, r"C:\Target"),
+            pane_drop_at(view, 796, 200, false, None, 0, &tabs, r"C:\Target"),
             DropAt::Open
         );
     }
@@ -443,7 +443,7 @@ mod drop_tests {
         let view = RECT { left: 0, top: 50, right: 500, bottom: 400 };
         let tabs = vec![r"C:\Target".to_string(), r"C:\Target\Folder-B".to_string()];
         assert_eq!(
-            pane_drop_at(view, 100, 25, Some(TabHit::Tab(1)), 0, &tabs, r"C:\Target"),
+            pane_drop_at(view, 100, 25, false, Some(TabHit::Tab(1)), 0, &tabs, r"C:\Target"),
             DropAt::Into(1, r"C:\Target\Folder-B".to_string())
         );
     }
