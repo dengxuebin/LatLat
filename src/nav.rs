@@ -1614,14 +1614,33 @@ pub(crate) unsafe fn dui_list(i: usize) -> bool {
     view.is_some_and(|v| FindWindowExW(Some(v), None, w!("DirectUIHWND"), PCWSTR::null()).is_ok())
 }
 
-// Whether h is the file list of the view window. The list is a SysListView32 on some systems and a
-// DirectUIHWND on others, where view_list finds nothing; both are the list when they sit inside the view.
+// The list is a SysListView32 on some systems and a DirectUIHWND on others. WindowFromPoint
+// can return a nested child (for example a DirectUI input surface), so walk up to the list window.
+pub(crate) unsafe fn view_list_from(view: HWND, mut h: HWND) -> Option<HWND> {
+    if view.0.is_null() || h.0.is_null() {
+        return None;
+    }
+    loop {
+        let mut c = [0u16; 32];
+        let n = GetClassNameW(h, &mut c) as usize;
+        if matches!(String::from_utf16_lossy(&c[..n]).as_str(), "DirectUIHWND" | "SysListView32")
+            && (view == h || IsChild(view, h).as_bool())
+        {
+            return Some(h);
+        }
+        if h == view {
+            return None;
+        }
+        let parent = GetParent(h);
+        if parent.0.is_null() || parent == h {
+            return None;
+        }
+        h = parent;
+    }
+}
+
 pub(crate) unsafe fn in_view_list(view: HWND, h: HWND) -> bool {
-    let mut c = [0u16; 32];
-    let n = GetClassNameW(h, &mut c) as usize;
-    !view.0.is_null()
-        && matches!(String::from_utf16_lossy(&c[..n]).as_str(), "DirectUIHWND" | "SysListView32")
-        && (view == h || IsChild(view, h).as_bool())
+    view_list_from(view, h).is_some()
 }
 
 // Explorer puts a floor under some columns (Size stops at 90 px) so numbers never get cut, and puts it
