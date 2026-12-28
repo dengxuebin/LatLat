@@ -212,11 +212,20 @@ impl Session {
             .unwrap_or_else(|| layout_tree::LayoutTree::single(0).expect("slot zero is valid"))
     }
 
-    /// Stores a validated freeform tree only when it accounts for every active pane exactly once.
+    /// Stores a validated freeform tree and keeps legacy grid metadata as a safe fallback.
+    /// Pane slots remain dense and stable; existing paths, views, tabs and Explorer instances are untouched.
     pub(crate) fn set_tree(&mut self, tree: layout_tree::LayoutTree) -> Result<(), layout_tree::TreeError> {
-        if !tree.validate() || tree.pane_count() != self.panes() {
+        let count = tree.pane_count();
+        if !tree.validate() || count == 0 || count > MAXP {
             return Err(layout_tree::TreeError::InvalidTree);
         }
+        let columns = (count as f64).sqrt().ceil() as usize;
+        let base = count / columns;
+        let extra = count % columns;
+        self.heights = (0..columns).map(|i| base + usize::from(i < extra)).collect();
+        self.colr = even(columns);
+        self.rowr = self.heights.iter().map(|&n| even(n)).collect();
+        self.active = self.active.min(count - 1);
         self.layout_tree = Some(tree);
         Ok(())
     }
