@@ -204,6 +204,39 @@ impl LayoutTree {
         if self.validate() { Ok(()) } else { Err(TreeError::InvalidTree) }
     }
 
+    /// Find the nearest ancestor divider adjoining a pane in the requested direction.
+    /// Positive direction means the pane is in the first child; negative means it is in the second.
+    pub(crate) fn nudge_target(&self, slot: u8, axis: Axis, direction: i32) -> Option<(u32, u8)> {
+        if direction == 0 || !self.contains(slot) {
+            return None;
+        }
+        fn has(n: &Node, slot: u8) -> bool {
+            match n {
+                Node::Leaf(k) => *k == slot,
+                Node::Split { first, second, .. } => has(first, slot) || has(second, slot),
+            }
+        }
+        fn find(n: &Node, slot: u8, axis: Axis, direction: i32, path: u32, depth: u8) -> Option<(u32, u8)> {
+            let Node::Split { axis: split_axis, first, second, .. } = n else { return None };
+            let in_first = has(first, slot);
+            let in_second = has(second, slot);
+            if in_first {
+                if let Some(found) = find(first, slot, axis, direction, path << 1, depth + 1) {
+                    return Some(found);
+                }
+            } else if in_second {
+                if let Some(found) = find(second, slot, axis, direction, (path << 1) | 1, depth + 1) {
+                    return Some(found);
+                }
+            } else {
+                return None;
+            }
+            ((*split_axis == axis) && ((direction > 0 && in_first) || (direction < 0 && in_second)))
+                .then_some((path, depth))
+        }
+        find(&self.root, slot, axis, direction.signum(), 0, 0)
+    }
+
     /// Change one split. path=false descends into the first child; path=true into the second.
     pub(crate) fn set_ratio(&mut self, path: &[bool], ratio: u16) -> Result<(), TreeError> {
         if ratio == 0 || ratio as u32 >= BASIS {
@@ -560,6 +593,20 @@ mod tests {
             r(2, NormRect { left: 5_000, top: 4_000, right: 10_000, bottom: 10_000 }),
         ]);
         assert!(tree.validate());
+    }
+
+    #[test]
+    fn nudge_target_picks_the_nearest_adjoining_ancestor_split() {
+        let mut tree = LayoutTree::single(0).unwrap();
+        tree.split_leaf(0, 1, Axis::Vertical, 4_000).unwrap();
+        tree.split_leaf(1, 2, Axis::Horizontal, 5_000).unwrap();
+        tree.split_leaf(2, 3, Axis::Vertical, 5_000).unwrap();
+
+        assert_eq!(tree.nudge_target(0, Axis::Vertical, 1), Some((0, 0)));
+        assert_eq!(tree.nudge_target(1, Axis::Vertical, -1), Some((0, 0)));
+        assert_eq!(tree.nudge_target(2, Axis::Vertical, 1), Some((3, 2)));
+        assert_eq!(tree.nudge_target(3, Axis::Vertical, -1), Some((3, 2)));
+        assert_eq!(tree.nudge_target(0, Axis::Horizontal, -1), None);
     }
 
     #[test]
