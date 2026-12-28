@@ -557,6 +557,31 @@ pub(crate) fn tree_ratio_at(g: &Geo, hit: Hit, x: i32, y: i32) -> Option<u16> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn freeform_splitters_hit_and_track_their_own_subtree() {
+        let mut tree = layout_tree::LayoutTree::single(0).unwrap();
+        tree.split_leaf(0, 1, layout_tree::Axis::Vertical, 5_000).unwrap();
+        tree.split_leaf(1, 2, layout_tree::Axis::Horizontal, 4_000).unwrap();
+        let (tree_panes, tree_splits) = tree.pixel_layout(772, 540, 8, 60, 60).unwrap();
+        let g = Geo {
+            w: 1_000, h: 600, top: 30, bot: 570, pad: 8, gap: 8, side: 200, tree: true, gx: 220,
+            xs: vec![(220, 992)], ys: vec![vec![(30, 570)]],
+            tree_panes, tree_splits, freeform: true, zoom: false,
+        };
+
+        let root = Hit::Tree(0, 0, layout_tree::Axis::Vertical);
+        let nested = Hit::Tree(1, 1, layout_tree::Axis::Horizontal);
+        assert_eq!(hit(&g, 220 + 382 + 4, 100), Some(root));
+        assert_eq!(hit(&g, 700, 30 + 212 + 4), Some(nested));
+        assert_eq!(hit(&g, 700, 100), None); // inside a pane, never a divider
+
+        let line = gap_line(&g, root, 3).unwrap();
+        assert_eq!((line.left, line.right, line.top, line.bottom), (220 + 382 + 2, 220 + 382 + 5, 30, 570));
+        let ratio = tree_ratio_at(&g, root, 220 + 458 + 4, 100).unwrap();
+        assert!((5_900..=6_100).contains(&ratio), "{ratio}");
+        assert!(tree_ratio_at(&g, nested, 700, 30 + 400).unwrap() > 7_000);
+    }
+
     fn rc(l: i32, t: i32, r: i32, b: i32) -> RECT {
         RECT { left: l, top: t, right: r, bottom: b }
     }
