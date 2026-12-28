@@ -501,7 +501,8 @@ pub(crate) unsafe fn show_bars() {
         let d = a.drag.or(a.nudge)?;
         let g = geo(a);
         let r = gap_line(&g, d, 3 * a.dpi / 96);
-        let rects = if matches!(d, Hit::Row(..)) { [None, r] } else { [r, None] };
+        let horizontal = matches!(d, Hit::Row(..) | Hit::Tree(_, _, layout_tree::Axis::Horizontal));
+        let rects = if horizontal { [None, r] } else { [r, None] };
         Some((a.main, a.bars, rects))
     }) else {
         return;
@@ -538,7 +539,7 @@ pub(crate) unsafe fn end_drag() {
 pub(crate) unsafe fn nudge_split(dx: i32, dy: i32, repeat: bool) {
     // Err: why not (only the 60 px minimum is PaneMin; zoomed, mid-drag or no border that way are NoBorder)
     let moved = app(|a| {
-        if a.zoom.is_some() || a.drag.is_some() {
+        if a.zoom.is_some() || a.drag.is_some() || a.s.layout_tree.is_some() {
             return Err(Fail::NoBorder);
         }
         let Some((d, sign)) = nudge_target(&a.s.heights, a.s.active, dx, dy) else { return Err(Fail::NoBorder) };
@@ -551,7 +552,7 @@ pub(crate) unsafe fn nudge_split(dx: i32, dy: i32, repeat: bool) {
                 let Some(r) = a.s.rowr.get_mut(c) else { return Err(Fail::NoBorder) };
                 (r, k, g.ys.get(c).and_then(|y| y.get(k)).map(|y| y.1), g.top, g.bot - g.top)
             }
-            Hit::Side => return Err(Fail::NoBorder),
+            Hit::Side | Hit::Tree(..) => return Err(Fail::NoBorder),
         };
         let Some(end) = end.filter(|_| k + 1 < r.len()) else { return Err(Fail::NoBorder) };
         let old = r[k];
