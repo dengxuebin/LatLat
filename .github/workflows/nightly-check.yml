@@ -154,6 +154,7 @@ jobs:
             [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
             [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
             [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
             [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
@@ -239,9 +240,30 @@ jobs:
               if ($null -eq $sourceItem) { Start-Sleep -Seconds 1 }
             }
             if ($null -eq $sourceItem) { throw 'Source Explorer file row not found through UI Automation' }
+
+            # Keep the source Explorer and target LatLat windows side-by-side. Previously both were
+            # maximized and Explorer was foreground, so the simulated pointer ended over Explorer's
+            # own list and the file was copied back into Source instead of reaching LatLat.
+            $sourceHwnd = [IntPtr]$sourceWindow.Current.NativeWindowHandle
+            if ($sourceHwnd -eq [IntPtr]::Zero) { throw 'Source Explorer top-level HWND is zero' }
+            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $half = [int]($screen.Width / 2)
+            [void][DropUi]::ShowWindow($p.MainWindowHandle, 9)
+            [void][DropUi]::SetWindowPos($p.MainWindowHandle, [IntPtr]::Zero, $half, 0, $screen.Width - $half, $screen.Height, 0x0040)
+            [void][DropUi]::ShowWindow($sourceHwnd, 9)
+            [void][DropUi]::SetWindowPos($sourceHwnd, [IntPtr]::Zero, 0, 0, $half, $screen.Height, 0x0040)
+            [void][DropUi]::SetForegroundWindow($sourceHwnd)
+            Start-Sleep -Seconds 1
+
+            # Refresh screen-space UIA rectangles after moving both windows.
+            $folderRect = $folderItem.Current.BoundingRectangle
             $sourceRect = $sourceItem.Current.BoundingRectangle
-            [void][DropUi]::SetForegroundWindow([IntPtr]$sourceWindow.Current.NativeWindowHandle)
-            Start-Sleep -Milliseconds 500
+            $bottom = 0.0
+            foreach ($item in $targetItems) {
+              $rect = $item.Current.BoundingRectangle
+              if ($rect.Bottom -gt $bottom) { $bottom = $rect.Bottom }
+            }
+            "BEHAVIOR tiled windows: source=[$($sourceRect.Left),$($sourceRect.Top),$($sourceRect.Right),$($sourceRect.Bottom)] target=[$($folderRect.Left),$($folderRect.Top),$($folderRect.Right),$($folderRect.Bottom)] screen=$($screen.Width)x$($screen.Height)"
             [DropUi]::Drag(
               [int](($sourceRect.Left + $sourceRect.Right) / 2),
               [int](($sourceRect.Top + $sourceRect.Bottom) / 2),
@@ -269,7 +291,7 @@ jobs:
             foreach ($item in $sourceItems2) { if ($item.Current.Name.StartsWith('to-target', [StringComparison]::OrdinalIgnoreCase)) { $sourceItem2 = $item; break } }
             if ($null -eq $sourceItem2) { throw 'Second source file row not found' }
             $sourceRect2 = $sourceItem2.Current.BoundingRectangle
-            [void][DropUi]::SetForegroundWindow([IntPtr]$sourceWindow.Current.NativeWindowHandle)
+            [void][DropUi]::SetForegroundWindow($sourceHwnd)
             [DropUi]::Drag(
               [int](($sourceRect2.Left + $sourceRect2.Right) / 2),
               [int](($sourceRect2.Top + $sourceRect2.Bottom) / 2),
