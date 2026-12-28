@@ -34,8 +34,12 @@ jobs:
       - name: Build unit tests
         shell: bash
         run: |
-          cargo test --no-run --target x86_64-pc-windows-gnu
-          exe=$(find target/x86_64-pc-windows-gnu/debug/deps -maxdepth 1 -type f -name 'latlat-*.exe' -print -quit)
+          set -euo pipefail
+          if ! cargo test --no-run --target x86_64-pc-windows-gnu --message-format=json > test-build.jsonl; then
+            jq -r 'select(.reason == "compiler-message") | .message.rendered // empty' test-build.jsonl
+            exit 1
+          fi
+          exe=$(jq -r 'select(.reason == "compiler-artifact" and .profile.test == true) | .executable // empty' test-build.jsonl | head -n1)
           test -n "$exe"
           cp "$exe" latlat-test.exe
       - uses: actions/upload-artifact@v4
