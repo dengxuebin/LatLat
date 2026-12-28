@@ -181,6 +181,16 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
         }
         KeyRoute::Swap(dx, dy) => swap_dir(dx, dy),
         KeyRoute::Nudge(dx, dy) => nudge_split(dx, dy, repeat),
+        KeyRoute::SplitVertical => {
+            if !repeat {
+                split_active(layout_tree::Axis::Vertical);
+            }
+        }
+        KeyRoute::SplitHorizontal => {
+            if !repeat {
+                split_active(layout_tree::Axis::Horizontal);
+            }
+        }
         KeyRoute::Back => {
             key_used(TIP_BACK);
             browse(a, SBSP_NAVIGATEBACK);
@@ -411,6 +421,8 @@ pub(crate) enum KeyRoute {
     MovePane(i32, i32),
     Swap(i32, i32),
     Nudge(i32, i32),
+    SplitVertical,
+    SplitHorizontal,
     Back,
     Forward,
     Up,
@@ -486,6 +498,9 @@ pub(crate) fn key_route(vk: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool, c: 
     };
     let step = |k: VIRTUAL_KEY| if k == VK_NEXT { 1 } else { -1 };
     match vk {
+        // Ctrl+Alt+Num+ / Num* split the active pane left-right / top-bottom.
+        _ if ctrl && alt && !shift && vk == VK_ADD => SplitVertical,
+        _ if ctrl && alt && !shift && vk == VK_MULTIPLY => SplitHorizontal,
         // AltGr comes as Ctrl+Alt: a character (ł, ś, ß, [ ...), never a shortcut. Typing in the boxes, the view's otherwise.
         _ if ctrl && key_types(vk, ctrl, alt) => Typing,
         // Space: preview, as in Finder (F3 too); the preview's own Space closes it
