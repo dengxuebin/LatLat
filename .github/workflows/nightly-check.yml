@@ -143,8 +143,7 @@ jobs:
         shell: pwsh
         run: |
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing.Common
-          $cursorRefs = @([System.Drawing.Bitmap].Assembly.Location, [System.Threading.Thread].Assembly.Location)
-          Add-Type -ReferencedAssemblies $cursorRefs @"
+          Add-Type -ReferencedAssemblies ([System.Drawing.Bitmap].Assembly.Location) @"
           using System;
           using System.Text;
           using System.Threading;
@@ -165,11 +164,12 @@ jobs:
             public static RECT WindowRect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
             [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
             [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+            [DllImport("kernel32.dll")] static extern void Sleep(uint milliseconds);
             public static void MediumIconView() {
               keybd_event(0x11, 0, 0, UIntPtr.Zero); // Ctrl
               keybd_event(0x10, 0, 0, UIntPtr.Zero); // Shift
               keybd_event(0x33, 0, 0, UIntPtr.Zero); // 3 = Medium icons in Explorer
-              Thread.Sleep(120);
+              Sleep(120);
               keybd_event(0x33, 0, 2, UIntPtr.Zero);
               keybd_event(0x10, 0, 2, UIntPtr.Zero);
               keybd_event(0x11, 0, 2, UIntPtr.Zero);
@@ -233,16 +233,16 @@ jobs:
               Drag(sx, sy, tx, ty, ctrl, null);
             }
             public static void Drag(int sx, int sy, int tx, int ty, bool ctrl, string cursorPath) {
-              SetCursorPos(sx, sy); Thread.Sleep(400);
+              SetCursorPos(sx, sy); Sleep(400);
               if (ctrl) keybd_event(0x11, 0, 0, UIntPtr.Zero);
-              mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); Thread.Sleep(250);
+              mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); Sleep(250);
               for (int n = 1; n <= 20; n++) {
                 SetCursorPos(sx + (tx - sx) * n / 20, sy + (ty - sy) * n / 20);
-                Thread.Sleep(35);
+                Sleep(35);
               }
-              Thread.Sleep(700);
+              Sleep(700);
               if (!String.IsNullOrEmpty(cursorPath)) Console.WriteLine("BEHAVIOR gap cursor: " + CaptureCursor(cursorPath));
-              mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); Thread.Sleep(500);
+              mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); Sleep(500);
               if (ctrl) keybd_event(0x11, 0, 0x0002, UIntPtr.Zero);
             }
           }
