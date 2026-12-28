@@ -25,6 +25,30 @@ jobs:
             target
           key: gnu-${{ hashFiles('Cargo.lock') }}
       - run: cargo build --release --target x86_64-pc-windows-gnu
+      - name: Install UPX 5.3.1 (pinned official release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 \
+            https://github.com/upx/upx/releases/download/v5.3.1/upx-5.3.1-amd64_linux.tar.xz \
+            -o /tmp/upx.tar.xz
+          echo "a559745c9de96101f77cab4a71c396556181b748fcade73e51cc5a6268dcecad  /tmp/upx.tar.xz" | sha256sum -c -
+          tar -xf /tmp/upx.tar.xz -C /tmp
+          sudo install -m 755 /tmp/upx-5.3.1-amd64_linux/upx /usr/local/bin/upx
+          upx --version
+      - name: Pack the Windows EXE and verify the real file size
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe="target/x86_64-pc-windows-gnu/release/LatLat.exe"
+          before=$(stat -c '%s' "$exe")
+          upx --best --lzma "$exe"
+          upx -t "$exe"
+          after=$(stat -c '%s' "$exe")
+          echo "Unpacked EXE: $before bytes"
+          echo "Packed EXE:   $after bytes"
+          printf '%s\n' "### Packed LatLat.exe" "- Before: ${before} bytes" "- After: ${after} bytes ($((after / 1048576)) MiB)" >> "$GITHUB_STEP_SUMMARY"
+          test "$after" -lt 7340032
       - uses: actions/upload-artifact@v4
         with:
           name: latlat-exe
