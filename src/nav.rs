@@ -2350,9 +2350,9 @@ impl PaneDrop {
                     0
                 };
                 _ = VariantClear(&mut role);
-                if value == ROLE_SYSTEM_LIST.0 {
+                if value == ROLE_SYSTEM_LIST as i32 {
                     true
-                } else if value == ROLE_SYSTEM_LISTITEM.0 {
+                } else if value == ROLE_SYSTEM_LISTITEM as i32 {
                     pt.x < l || pt.x >= l.saturating_add(w) || pt.y < t || pt.y >= t.saturating_add(h)
                 } else {
                     false
