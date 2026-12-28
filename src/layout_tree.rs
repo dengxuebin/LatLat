@@ -246,6 +246,34 @@ impl LayoutTree {
         Ok(())
     }
 
+    /// Re-label leaves when session slots are reordered. order[new_slot] = old_slot.
+    pub(crate) fn reorder_slots(&mut self, order: &[u8]) -> Result<(), TreeError> {
+        if order.len() != MAX_PANES {
+            return Err(TreeError::InvalidTree);
+        }
+        let mut inverse = [0u8; MAX_PANES];
+        let mut seen = [false; MAX_PANES];
+        for (new_slot, &old_slot) in order.iter().enumerate() {
+            let old = old_slot as usize;
+            if old >= MAX_PANES || seen[old] {
+                return Err(TreeError::InvalidTree);
+            }
+            seen[old] = true;
+            inverse[old] = new_slot as u8;
+        }
+        fn map(n: &mut Node, inverse: &[u8; MAX_PANES]) {
+            match n {
+                Node::Leaf(slot) => *slot = inverse[*slot as usize],
+                Node::Split { first, second, .. } => {
+                    map(first, inverse);
+                    map(second, inverse);
+                }
+            }
+        }
+        map(&mut self.root, &inverse);
+        self.validate().then_some(()).ok_or(TreeError::InvalidTree)
+    }
+
     /// Compact, versioned by the containing session key: L<slot> or V/H<ratio>(<first>,<second>).
     pub(crate) fn encode(&self) -> String {
         fn write(n: &Node, out: &mut String) {
@@ -568,6 +596,21 @@ mod tests {
             r(1, NormRect { left: 0, top: 2_500, right: 4_000, bottom: 10_000 }),
             r(2, NormRect { left: 4_000, top: 0, right: 10_000, bottom: 10_000 }),
         ]);
+    }
+
+    #[test]
+    fn slot_reordering_remaps_leaves_and_rejects_invalid_orders() {
+        let mut tree = LayoutTree::single(0).unwrap();
+        tree.split_leaf(0, 1, Axis::Vertical, 4_000).unwrap();
+        tree.split_leaf(1, 2, Axis::Horizontal, 3_000).unwrap();
+        let mut order: Vec<u8> = (0..MAX_PANES as u8).collect();
+        order.swap(0, 1);
+        tree.reorder_slots(&order).unwrap();
+        assert_eq!(tree.normalized_rects().iter().map(|(slot, _)| *slot).collect::<Vec<_>>(), vec![1, 0, 2]);
+        assert!(tree.validate());
+
+        order.swap(2, 15);
+        assert_eq!(tree.reorder_slots(&order), Err(TreeError::InvalidTree));
     }
 
     #[test]
