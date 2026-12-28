@@ -1726,6 +1726,12 @@ mod tests {
         let mut current = Session::default();
         current.take_layout(&custom);
         assert_eq!(current.layout_tree, custom.layout_tree);
+        let mut order: Vec<u8> = (0..MAXP as u8).collect();
+        order.swap(0, 1);
+        current.reorder(&order);
+        let remapped = current.layout_tree.as_ref().unwrap().normalized_rects();
+        assert_eq!(remapped.iter().map(|(slot, _)| *slot).collect::<Vec<_>>(), vec![1, 0, 2]);
+        assert!(current.layout_tree.as_ref().unwrap().validate());
         assert!(layout_differs(&custom, &Session::default()));
 
         for bad in [
