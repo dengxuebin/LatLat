@@ -1212,44 +1212,103 @@ pub(crate) unsafe fn background_at(view: HWND, pt: POINT) -> bool {
     view_list_from(view, hit).is_some_and(|list| accessible_background(list, pt))
 }
 
-// A filesystem folder row under the pointer. ExplorerBrowser's DirectUI list uses MSAA item names;
-// resolve that name against the pane's current folder so LatLat can forward the drop to the child's
-// native Shell IDropTarget after taking ownership of the list window's OLE target.
+// Explorer's DirectUI view can expose a row as a nested MSAA child object rather than the
+// direct hit-test result returned by AccessibleObjectFromPoint. Start at the list HWND and walk
+// IAccessible::accHitTest, following both child IDs and child IDispatch objects (the same strategy
+// used by MultiExplorer), so folder rows remain distinguishable from list background gaps.
+unsafe fn accessible_names_at_point(list: HWND, pt: POINT) -> Vec<String> {
+    let mut raw = std::ptr::null_mut();
+    if AccessibleObjectFromWindow(list, 0xFFFF_FFFC, &IAccessible::IID, &mut raw).is_err() || raw.is_null() {
+        return Vec::new();
+    }
+    let mut acc = IAccessible::from_raw(raw);
+    let mut names = Vec::new();
+    for _ in 0..4 {
+        let Ok(hit) = acc.accHitTest(pt.x, pt.y) else { break };
+        let r = &hit.Anonymous.Anonymous;
+        if r.vt == VT_I4 {
+            let child_id = r.Anonymous.lVal;
+            if child_id <= 0 {
+                break;
+            }
+            if let Ok(name) = acc.get_accName(&hit) {
+                let name = name.to_string();
+                if !name.trim().is_empty() {
+                    names.push(name);
+                }
+            }
+            if let Ok(dispatch) = acc.get_accChild(&hit) {
+                if let Ok(child) = dispatch.cast::<IAccessible>() {
+                    acc = child;
+                    continue;
+                }
+            }
+            break;
+        }
+        if r.vt == VT_DISPATCH {
+            let Ok(dispatch) = windows::Win32::System::Com::IDispatch::try_from(&hit) else { break };
+            let Ok(child) = dispatch.cast::<IAccessible>() else { break };
+            let self_id = VARIANT::from(0i32); // CHILDID_SELF
+            if let Ok(name) = child.get_accName(&self_id) {
+                let name = name.to_string();
+                if !name.trim().is_empty() {
+                    names.push(name);
+                }
+            }
+            if child == acc {
+                break;
+            }
+            acc = child;
+            continue;
+        }
+        break;
+    }
+    names.reverse();
+    names
+}
+
+// A filesystem folder row under the pointer. Resolve its accessible name against the pane's
+// current directory. Non-folder rows and the gaps between rows intentionally return None, letting
+// PaneDrop route those positions to the current directory instead.
 pub(crate) unsafe fn drop_folder_at(view: HWND, pt: POINT, current_path: &str) -> Option<String> {
     if !disk_folder(current_path) {
         return None;
     }
     let hit = WindowFromPoint(pt);
     let list = view_list_from(view, hit)?;
-    if list.0.is_null() {
-        return None;
-    }
-    let mut acc: Option<IAccessible> = None;
-    let mut child = VARIANT::default();
-    AccessibleObjectFromPoint(pt, &mut acc, &mut child).ok()?;
-    let name = acc.as_ref().and_then(|a| {
-        let mut role = a.get_accRole(&child).ok()?;
-        let r = &role.Anonymous.Anonymous;
-        let id = (r.vt == VT_I4).then_some(r.Anonymous.lVal as u32);
-        _ = VariantClear(&mut role);
-        if id != Some(ROLE_SYSTEM_LISTITEM) {
-            return None;
+    let mut names = accessible_names_at_point(list, pt);
+
+    // Some Shell versions return the row directly from AccessibleObjectFromPoint but do not expose
+    // it from the list root's accHitTest. Keep this as a fallback, but don't require one specific
+    // MSAA role value: the filesystem lookup below is the definitive folder-row check.
+    if names.is_empty() {
+        let mut acc: Option<IAccessible> = None;
+        let mut child = VARIANT::default();
+        if AccessibleObjectFromPoint(pt, &mut acc, &mut child).is_ok() {
+            if let Some(a) = acc {
+                if let Ok(name) = a.get_accName(&child) {
+                    names.push(name.to_string());
+                }
+            }
         }
-        a.get_accName(&child).ok().map(|n| n.to_string())
-    });
-    _ = VariantClear(&mut child);
-    let name = name?;
-    let name = name.trim();
-    if name.is_empty() || name == "." || name == ".." || name.contains('\\') || name.contains('/') {
-        return None;
+        _ = VariantClear(&mut child);
     }
-    let candidate = Path::new(current_path).join(name);
-    let meta = std::fs::metadata(&candidate).ok()?;
-    if !meta.is_dir() {
-        return None;
+
+    for name in names {
+        let name = name.trim();
+        if name.is_empty() || name == "." || name == ".." || name.contains('\\') || name.contains('/') {
+            continue;
+        }
+        let candidate = Path::new(current_path).join(name);
+        let Ok(meta) = std::fs::metadata(&candidate) else { continue };
+        if meta.is_dir() {
+            let path = candidate.to_string_lossy().into_owned();
+            if disk_folder(&path) {
+                return Some(path);
+            }
+        }
     }
-    let path = candidate.to_str()?.to_string();
-    disk_folder(&path).then_some(path)
+    None
 }
 
 // Same-thread window, so WM_GETOBJECT runs inline; call outside app().
