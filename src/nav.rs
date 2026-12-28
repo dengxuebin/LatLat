@@ -2400,15 +2400,19 @@ impl PaneDrop {
         let pg = pane_geo(rc.right, rc.bottom, dpi);
         let hit = tab_hit(pg.tabs, list.len(), cur, p.x, p.y, dpi);
         let target = drop_at(hit, cur, &list);
-        // A gap / blank row in the Explorer view is the current folder, i.e. the parent of the
-        // folders listed there. Forward it to that folder's native IDropTarget so Shift=Move,
-        // Ctrl=Copy, same-volume defaults, conflict UI, progress and undo remain Shell-owned.
-        if matches!(target, DropAt::Open)
-            && inside(pg.view, p.x, p.y)
-            && view_of::<IShellView>(i).and_then(|v| v.GetWindow().ok()).is_some_and(|view| background_at(view, POINT { x: pt.x, y: pt.y }))
-        {
-            if let Some(background) = background_drop(&current_path, true, true) {
-                return background;
+        // The list-level target receives body drops. Resolve a folder row first; otherwise a
+        // blank list region (including the gaps between rows) targets the directory being viewed.
+        if matches!(target, DropAt::Open) && inside(pg.view, p.x, p.y) {
+            if let Some(view) = view_of::<IShellView>(i).and_then(|v| v.GetWindow().ok()) {
+                let screen = POINT { x: pt.x, y: pt.y };
+                if let Some(folder) = drop_folder_at(view, screen, &current_path) {
+                    return DropAt::Row(folder);
+                }
+                if background_at(view, screen) {
+                    if let Some(background) = background_drop(&current_path, true, true) {
+                        return background;
+                    }
+                }
             }
         }
         target
@@ -2429,12 +2433,12 @@ impl PaneDrop {
                 *effect = self.relay.over(&path, keys, pt);
                 self.light((*effect != DROPEFFECT_NONE).then_some(k)); // a folder that says no isn't lit
             }
-            DropAt::Background(path) if self.ok.get() => {
+            DropAt::Background(path) | DropAt::Row(path) if self.ok.get() => {
                 self.hover(false);
                 *effect = self.relay.over(&path, keys, pt);
-                self.light(None); // the parent folder is the target; no tab needs highlighting
+                self.light(None); // list targets never light a tab
             }
-            DropAt::Into(..) | DropAt::Background(..) | DropAt::Refuse => {
+            DropAt::Into(..) | DropAt::Background(..) | DropAt::Row(..) | DropAt::Refuse => {
                 self.relay.leave();
                 self.hover(false);
                 self.light(None);
@@ -2526,7 +2530,7 @@ impl IDropTarget_Impl for PaneDrop_Impl {
             };
             match self.at(pt) {
                 // another tab or blank list background: the shell copies / moves into that folder; no queue/open.
-                DropAt::Into(_, path) | DropAt::Background(path) if self.ok.get() => {
+                DropAt::Into(_, path) | DropAt::Background(path) | DropAt::Row(path) if self.ok.get() => {
                     let eff = self.relay.settle(&path, pt);
                     image_off(eff); // the drag image goes before a conflict or confirm dialog can come up
                     if eff != DROPEFFECT_NONE {
@@ -2535,7 +2539,7 @@ impl IDropTarget_Impl for PaneDrop_Impl {
                     self.relay.end();
                     return Ok(());
                 }
-                DropAt::Into(..) | DropAt::Background(..) | DropAt::Refuse => {}
+                DropAt::Into(..) | DropAt::Background(..) | DropAt::Row(..) | DropAt::Refuse => {}
                 DropAt::Open => {
                     self.relay.end();
                     let eff = drop_pick(allowed);
