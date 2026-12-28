@@ -1267,11 +1267,22 @@ unsafe fn accessible_names_at_point(list: HWND, pt: POINT) -> Vec<String> {
     names
 }
 
+thread_local! {
+    // IUIAutomation is apartment-bound; keep one instance on the UI/OLE thread for all drag events.
+    static DROP_UI_AUTOMATION: RefCell<Option<IUIAutomation>> = const { RefCell::new(None) };
+}
+
 // Query the real Windows UI Automation list-item rectangles first. Explorer's DirectUI
 // implementation exposes rows more consistently through UIA than through a point-only MSAA role
 // query; this mirrors the tested hit-test strategy used by MultiExplorer.
 unsafe fn automation_name_at_point(list: HWND, pt: POINT) -> Option<String> {
-    let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+    let automation = DROP_UI_AUTOMATION.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            *slot = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok();
+        }
+        slot.clone()
+    })?;
     let root = automation.ElementFromHandle(list).ok()?;
     let value = VARIANT::from(UIA_ListItemControlTypeId.0);
     let condition = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &value).ok()?;
