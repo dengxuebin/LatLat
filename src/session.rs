@@ -477,6 +477,9 @@ impl Session {
             (self.paths[i], self.views[i], self.cols[i], self.tints[i]) = (old.paths[k].clone(), old.views[k], old.cols[k].clone(), old.tints[k]);
             (self.tabs[i], self.tab[i]) = (old.tabs[k].clone(), old.tab[k]);
         }
+        if let Some(mut tree) = old.layout_tree {
+            self.layout_tree = tree.reorder_slots(order).ok().map(|()| tree);
+        }
     }
 }
 
