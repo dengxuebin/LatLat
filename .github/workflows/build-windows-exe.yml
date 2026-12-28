@@ -1,3 +1,4 @@
+# Builds the same lean Win32/Rust release binary profile used by Grids 0.7.10.
 name: Build Windows EXE
 
 on:
