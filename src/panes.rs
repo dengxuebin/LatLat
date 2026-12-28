@@ -1335,13 +1335,12 @@ mod drop_name_tests {
 // and virtualized views can expose a display name that is not the parsing name.
 unsafe fn shell_folder_path_by_accessible_name(i: usize, accessible_name: &str) -> Option<String> {
     let fv = view_of::<IFolderView2>(i)?;
-    let items = fv
-        .Items::<IShellItemArray>(_SVGIO(SVGIO_ALLVIEW.0 | SVGIO_FLAG_VIEWORDER.0))
-        .or_else(|_| fv.Items::<IShellItemArray>(_SVGIO(SVGIO_ALLVIEW.0)))
-        .ok()?;
-    let count = items.GetCount().ok()?;
+    // Enumerate the same ordered Shell items as the visible view. IFolderView2::Items can return
+    // an empty or differently scoped array for Explorer's DirectUI view; ItemCount + GetItem is
+    // the API used by ExplorerBrowser clients to resolve a visible row back to its PIDL.
+    let count = fv.ItemCount(SVGIO_ALLVIEW).ok()?;
     for index in 0..count {
-        let Ok(item) = items.GetItemAt(index) else { continue };
+        let Ok(item) = fv.GetItem::<IShellItem>(index as i32) else { continue };
         let Ok(attributes) = item.GetAttributes(SFGAO_FLAGS(SFGAO_FOLDER.0 | SFGAO_STREAM.0)) else {
             continue;
         };
