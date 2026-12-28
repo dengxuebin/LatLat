@@ -2334,6 +2334,35 @@ pub(crate) struct PaneDrop {
     pub(crate) lit: Cell<bool>, // a tab lightened for the drop (head_hover)
 }
 
+// EnumChildWindows walks the complete Shell view tree. On Windows 11 the DirectUI list is
+// nested below SHELLDLL_DefView; FindWindowEx(view, DirectUIHWND) only checks one level and can
+// silently miss the actual item list.
+struct DescendantClassSearch {
+    wanted: String,
+    found: HWND,
+}
+
+unsafe extern "system" fn descendant_class_search(h: HWND, data: LPARAM) -> BOOL {
+    let search = &mut *(data.0 as *mut DescendantClassSearch);
+    let mut class_name = [0u16; 64];
+    let len = GetClassNameW(h, &mut class_name) as usize;
+    if String::from_utf16_lossy(&class_name[..len]) == search.wanted {
+        search.found = h;
+        false.into()
+    } else {
+        true.into()
+    }
+}
+
+unsafe fn find_descendant_class(parent: HWND, wanted: &str) -> HWND {
+    if parent.0.is_null() {
+        return HWND::default();
+    }
+    let mut search = DescendantClassSearch { wanted: wanted.to_string(), found: HWND::default() };
+    _ = EnumChildWindows(Some(parent), Some(descendant_class_search), LPARAM(&mut search as *mut _ as isize));
+    search.found
+}
+
 // ExplorerBrowser's Shell view registers its own OLE target on the item-list HWND. The pane-header
 // target alone never receives body drops; replace that deeper registration after each navigation.
 pub(crate) unsafe fn revoke_view_drop(i: usize) {
@@ -2356,11 +2385,12 @@ pub(crate) unsafe fn register_view_drop(i: usize) {
     let Some(view) = view_of::<IShellView>(i).and_then(|v| v.GetWindow().ok()) else {
         return;
     };
-    let dui = FindWindowExW(Some(view), None, w!("DirectUIHWND"), PCWSTR::null()).unwrap_or_default();
+    let def_view = find_descendant_class(view, "SHELLDLL_DefView");
+    let dui = find_descendant_class(def_view, "DirectUIHWND");
     let list = if !dui.0.is_null() {
         dui
     } else {
-        FindWindowExW(Some(view), None, w!("SysListView32"), PCWSTR::null()).unwrap_or_default()
+        find_descendant_class(view, "SysListView32")
     };
     if list.0.is_null() || list == old {
         return;
