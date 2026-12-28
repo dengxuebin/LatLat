@@ -48,10 +48,10 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           zip_name="latlat-v${version}-x64.zip"
           mkdir -p dist
-          cp target/x86_64-pc-windows-gnu/release/latlat.exe dist/latlat.exe
+          cp target/x86_64-pc-windows-gnu/release/LatLat.exe dist/LatLat.exe
           cd dist
-          zip -j "$zip_name" latlat.exe
-          sha256sum "$zip_name" latlat.exe > SHA256SUMS.txt
+          zip -j "$zip_name" LatLat.exe
+          sha256sum "$zip_name" LatLat.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Publish GitHub Release

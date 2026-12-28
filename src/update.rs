@@ -8,7 +8,7 @@ use windows::Win32::UI::Controls::{TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIA
 // A background thread asks for the latest release 5 s after start and then every 6 hours, and again when LatLat
 // comes to the front an hour or more after the last look (only while "Check for updates" is on; off = no network at
 // all). Failures stay silent and are retried after 5 minutes, then 10, 20 ... up to the 6 hours. Clicking the
-// button asks once, then downloads the zip and SHA256SUMS.txt, checks the zip's SHA-256, takes latlat.exe out of it,
+// button asks once, then downloads the zip and SHA256SUMS.txt, checks the zip's SHA-256, takes LatLat.exe out of it,
 // swaps it in beside the running exe (which becomes latlat.old.exe, removed on the next start) and restarts.
 // Anything going wrong changes nothing and offers the release page instead.
 //
@@ -21,7 +21,7 @@ const FEED: &str = "https://api.github.com/repos/dengxuebin/LatLat/releases/late
 pub(crate) const WM_UPDATE: u32 = WM_APP + 3210; // wParam: 0 a release was found, 1 the new exe is ready, 2 that failed
 pub(crate) const UPDATE_BLUE: u32 = 0x0A6CD6; // white text reads at 5:1 on it, on both themes' toolbars
 const EXE_MAX: usize = 64 << 20;
-const EXE: &str = "latlat.exe";
+const EXE: &str = "LatLat.exe";
 const NEW_EXE: &str = "latlat.new.exe";
 // where the replaced exe goes; the next free one when an earlier one is still locked (a quick second update)
 const OLD_EXES: [&str; 5] = ["latlat.old.exe", "latlat.old2.exe", "latlat.old3.exe", "latlat.old4.exe", "latlat.old5.exe"];
@@ -62,10 +62,10 @@ impl UpFail {
         match self {
             UpFail::Download => tr("the download failed", "내려받기 실패"),
             UpFail::Checksum => tr("the checksum did not match", "체크섬이 맞지 않음"),
-            UpFail::Damaged => tr("the package has no usable latlat.exe", "패키지에 쓸 수 있는 latlat.exe가 없음"),
+            UpFail::Damaged => tr("the package has no usable LatLat.exe", "패키지에 쓸 수 있는 LatLat.exe가 없음"),
             UpFail::NoWrite => tr("LatLat' folder can't be written to", "LatLat 폴더에 쓸 수 없음"),
             UpFail::Taken => tr("LatLat' folder has latlat.new.exe / latlat.old*.exe files that LatLat didn't make, delete or move them and try again", "LatLat 폴더에 LatLat가 만들지 않은 latlat.new.exe·latlat.old*.exe 파일이 있음, 그 파일을 직접 지우거나 옮긴 뒤 다시 해 보세요"),
-            UpFail::Swap => tr("the running latlat.exe couldn't be replaced, try again after restarting LatLat", "실행 중인 latlat.exe를 바꿀 수 없음, LatLat를 다시 시작한 뒤 해 보세요"),
+            UpFail::Swap => tr("the running LatLat.exe couldn't be replaced, try again after restarting LatLat", "실행 중인 LatLat.exe를 바꿀 수 없음, LatLat를 다시 시작한 뒤 해 보세요"),
         }
     }
 }
@@ -185,7 +185,7 @@ pub(crate) fn sha256_hex(data: &[u8]) -> Option<String> {
     unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut out) }.is_ok().then(|| out.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Checks the downloaded zip against SHA256SUMS.txt and takes latlat.exe out of it (checked too, when listed).
+/// Checks the downloaded zip against SHA256SUMS.txt and takes LatLat.exe out of it (checked too, when listed).
 pub(crate) fn unpack(zip: &[u8], sums: &str, ver: &str) -> std::result::Result<Vec<u8>, UpFail> {
     let want = sum_for(sums, &zip_name(ver)).ok_or(UpFail::Checksum)?;
     if sha256_hex(zip).as_deref() != Some(want.as_str()) {
@@ -193,9 +193,9 @@ pub(crate) fn unpack(zip: &[u8], sums: &str, ver: &str) -> std::result::Result<V
     }
     let mut f = Cursor::new(zip);
     let es = zip_entries(&mut f).ok_or(UpFail::Damaged)?;
-    let e = zip_find(&es, "latlat.exe").ok_or(UpFail::Damaged)?;
+    let e = zip_find(&es, "LatLat.exe").ok_or(UpFail::Damaged)?;
     let exe = zip_read(&mut f, e, EXE_MAX).filter(|x| x.len() as u64 == e.size && x.starts_with(b"MZ")).ok_or(UpFail::Damaged)?;
-    match sum_for(sums, "latlat.exe") {
+    match sum_for(sums, "LatLat.exe") {
         Some(w) if sha256_hex(&exe).as_deref() != Some(w.as_str()) => Err(UpFail::Checksum),
         _ => Ok(exe),
     }
@@ -267,8 +267,8 @@ pub(crate) fn clear(p: &Path) -> bool {
 /// next free latlat.oldN.exe while an earlier one is still locked), recorded first. If the second rename fails the
 /// first is undone; on any failure the running exe is back where it was and the new one is gone.
 /// A crash or power cut exactly between the two renames leaves latlat.old.exe + latlat.new.exe (both recorded) and no
-/// latlat.exe: no rename pair can close that window. The next start of either file puts latlat.exe back (repair_exe);
-/// until then there is no latlat.exe to double-click, only those two.
+/// LatLat.exe: no rename pair can close that window. The next start of either file puts LatLat.exe back (repair_exe);
+/// until then there is no LatLat.exe to double-click, only those two.
 pub(crate) fn swap_exe(exe: &Path) -> std::io::Result<()> {
     let new = exe.with_file_name(NEW_EXE);
     let drop_new = || _ = clear(&new); // only the one fetch wrote and recorded
@@ -287,7 +287,7 @@ pub(crate) fn swap_exe(exe: &Path) -> std::io::Result<()> {
         })
     });
     match &r {
-        Ok(_) => forget(&new), // it is latlat.exe now
+        Ok(_) => forget(&new), // it is LatLat.exe now
         Err(_) => {
             forget(&old);
             drop_new();
@@ -311,7 +311,7 @@ impl Leftover {
     }
 }
 
-/// latlat.exe is missing: which file goes back in its place. The updater's checked new exe; else, only when this
+/// LatLat.exe is missing: which file goes back in its place. The updater's checked new exe; else, only when this
 /// process runs under one of the updater's names (`me`; a renamed copy is None and gets nothing made up), the newest
 /// checked old exe, or this running exe itself.
 pub(crate) fn repair_pick(found: &[Leftover], me: Option<&str>) -> Option<&'static str> {
@@ -323,8 +323,8 @@ pub(crate) fn repair_pick(found: &[Leftover], me: Option<&str>) -> Option<&'stat
     olds.max_by_key(|f| f.age).map(|f| f.name)
 }
 
-/// What can go once latlat.exe is in place (or this is a renamed copy): the updater's own files, never the running
-/// one. While this runs under an updater name with no latlat.exe, everything stays (nothing else to start from).
+/// What can go once LatLat.exe is in place (or this is a renamed copy): the updater's own files, never the running
+/// one. While this runs under an updater name with no LatLat.exe, everything stays (nothing else to start from).
 pub(crate) fn tidy_pick(found: &[Leftover], me: Option<&str>, exe_there: bool) -> Vec<&'static str> {
     if me.is_some() && !exe_there {
         return Vec::new();
@@ -350,7 +350,7 @@ fn my_name(me: &Path) -> Option<&'static str> {
     OLD_EXES.iter().chain(&[NEW_EXE]).find(|m| m.eq_ignore_ascii_case(n)).copied()
 }
 
-/// At every start, whatever this exe (`me`) is called: an update cut off between its two renames left no latlat.exe.
+/// At every start, whatever this exe (`me`) is called: an update cut off between its two renames left no LatLat.exe.
 /// What was moved into its place, if anything (repair_pick decides).
 pub(crate) fn repair_exe(dir: &Path, me: &Path) -> Option<PathBuf> {
     let exe = dir.join(EXE);
@@ -504,7 +504,7 @@ pub(crate) unsafe fn start_updates(main: HWND) {
     let me = std::env::current_exe().unwrap_or_default();
     let dir = me.parent().map(Path::to_path_buf).unwrap_or_default();
     if let Some(from) = repair_exe(&dir, &me) {
-        set_note(format!("{} ({})", tr("latlat.exe was missing after an update: put back", "업데이트 뒤 없던 latlat.exe를 되살림"), from.display()));
+        set_note(format!("{} ({})", tr("LatLat.exe was missing after an update: put back", "업데이트 뒤 없던 LatLat.exe를 되살림"), from.display()));
     }
     let fast = test_feed();
     let main = main.0 as isize;
@@ -727,13 +727,13 @@ mod tests {
     #[test]
     fn update_checksums() {
         let sums = "95FCE1B33E8E46C8CFBCEE540C42BDCDF671F6F7786B976D5CA39531B0F18B4C  latlat-v0.6.5-x64.zip\n\
-                    6979935f421be76172b5bc23339c07cc52912c03611c1c4e3dcdc797c57095e1 *latlat.exe\n";
+                    6979935f421be76172b5bc23339c07cc52912c03611c1c4e3dcdc797c57095e1 *LatLat.exe\n";
         assert_eq!(sum_for(sums, "latlat-v0.6.5-x64.zip").as_deref(), Some("95fce1b33e8e46c8cfbcee540c42bdcdf671f6f7786b976d5ca39531b0f18b4c"));
         assert_eq!(sum_for(sums, "LATLAT.EXE").as_deref(), Some("6979935f421be76172b5bc23339c07cc52912c03611c1c4e3dcdc797c57095e1"));
-        assert_eq!((sum_for(sums, "grids.ex"), sum_for("abc  latlat.exe", "latlat.exe")), (None, None));
+        assert_eq!((sum_for(sums, "grids.ex"), sum_for("abc  LatLat.exe", "LatLat.exe")), (None, None));
         assert_eq!(sha256_hex(b"abc").as_deref(), Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
 
-        // a stored zip with one latlat.exe: right sums unpack it, a wrong or missing line changes nothing
+        // a stored zip with one LatLat.exe: right sums unpack it, a wrong or missing line changes nothing
         let exe = b"MZ fake exe".to_vec();
         let mut z = Vec::new();
         let crc = 0u32; // zip_read doesn't look at it
@@ -743,7 +743,7 @@ mod tests {
         z.extend((exe.len() as u32).to_le_bytes());
         z.extend((exe.len() as u32).to_le_bytes());
         z.extend([9, 0, 0, 0]);
-        z.extend(b"latlat.exe");
+        z.extend(b"LatLat.exe");
         z.extend(&exe);
         let cd = z.len() as u32;
         z.extend(0x0201_4b50u32.to_le_bytes());
@@ -753,14 +753,14 @@ mod tests {
         z.extend((exe.len() as u32).to_le_bytes());
         z.extend([9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // name length, then extra, comment, disk, attributes
         z.extend(0u32.to_le_bytes());
-        z.extend(b"latlat.exe");
+        z.extend(b"LatLat.exe");
         let cd_len = z.len() as u32 - cd;
         z.extend(0x0605_4b50u32.to_le_bytes());
         z.extend([0, 0, 0, 0, 1, 0, 1, 0]);
         z.extend(cd_len.to_le_bytes());
         z.extend(cd.to_le_bytes());
         z.extend([0, 0]);
-        let good = format!("{}  {}\n{} *latlat.exe\n", sha256_hex(&z).unwrap(), zip_name("9.9.9"), sha256_hex(&exe).unwrap());
+        let good = format!("{}  {}\n{} *LatLat.exe\n", sha256_hex(&z).unwrap(), zip_name("9.9.9"), sha256_hex(&exe).unwrap());
         assert_eq!(unpack(&z, &good, "9.9.9"), Ok(exe.clone()));
         assert_eq!(unpack(&z, &good.replace(&sha256_hex(&z).unwrap(), &"0".repeat(64)), "9.9.9"), Err(UpFail::Checksum));
         assert_eq!(unpack(&z, &good.replace(&sha256_hex(&exe).unwrap(), &"1".repeat(64)), "9.9.9"), Err(UpFail::Checksum));
@@ -791,7 +791,7 @@ mod tests {
         assert_eq!(repair_pick(&[stray.clone(), old.clone(), old2.clone()], Some("latlat.old.exe")), Some("latlat.old2.exe"));
         assert_eq!(repair_pick(&[f("latlat.old.exe", None, None, 1)], Some("latlat.old.exe")), Some("latlat.old.exe"));
         assert_eq!(repair_pick(&[f("latlat.old.exe", None, None, 1), f("latlat.old3.exe", None, None, 9)], Some("latlat.old.exe")), Some("latlat.old.exe"));
-        assert_eq!(repair_pick(&[old.clone()], None), None); // a renamed copy gets no latlat.exe made up
+        assert_eq!(repair_pick(&[old.clone()], None), None); // a renamed copy gets no LatLat.exe made up
 
         // tidy: own files only, never the running one, nothing while it is the only way back
         let all = [new.clone(), old.clone(), old2.clone(), stray.clone(), f("latlat.old4.exe", Some("dd"), Some("ee"), 1)];
@@ -807,7 +807,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("latlat-update-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (exe, me) = (dir.join(EXE), dir.join("latlat.exe"));
+        let (exe, me) = (dir.join(EXE), dir.join("LatLat.exe"));
         let read = |n: &str| std::fs::read_to_string(dir.join(n)).ok();
         let put = |n: &str, t: &str| std::fs::write(dir.join(n), t).unwrap();
         // as fetch leaves it: the exe and its record
@@ -843,12 +843,12 @@ mod tests {
         fetched("next");
         assert_eq!(repair_exe(&dir, &dir.join("latlat.old.exe")), Some(dir.join(NEW_EXE)));
         assert_eq!((read(EXE), read(NEW_EXE), read("latlat.old.exe")), (Some("next".into()), None, Some("newer".into())));
-        assert_eq!(repair_exe(&dir, &me), None); // latlat.exe is there
-        // verifier C4: a renamed copy beside a stray latlat.new.exe, no latlat.exe: nothing moves, nothing goes
+        assert_eq!(repair_exe(&dir, &me), None); // LatLat.exe is there
+        // verifier C4: a renamed copy beside a stray latlat.new.exe, no LatLat.exe: nothing moves, nothing goes
         std::fs::remove_file(&exe).unwrap();
-        put("mylatlat.exe", "mine");
+        put("myLatLat.exe", "mine");
         put(NEW_EXE, "a text file");
-        let mine = dir.join("mylatlat.exe");
+        let mine = dir.join("myLatLat.exe");
         assert_eq!(repair_exe(&dir, &mine), None);
         tidy_exes(&dir, &mine);
         assert_eq!((read(EXE), read(NEW_EXE)), (None, Some("a text file".into())));

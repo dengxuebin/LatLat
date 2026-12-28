@@ -7,6 +7,10 @@ license = "MIT"
 repository = "https://github.com/dengxuebin/LatLat"
 publish = false
 
+[[bin]]
+name = "LatLat"
+path = "src/main.rs"
+
 [dependencies.windows]
 version = "0.62"
 features = [

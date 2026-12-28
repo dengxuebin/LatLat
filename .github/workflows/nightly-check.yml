@@ -28,7 +28,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: latlat-exe
-          path: target/x86_64-pc-windows-gnu/release/latlat.exe
+          path: target/x86_64-pc-windows-gnu/release/LatLat.exe
           retention-days: 3
       # the test exe cargo just built (not an older one left in the cached deps folder)
       - name: Build unit tests
@@ -67,11 +67,11 @@ jobs:
       - name: Launch with two folders and check it stays up with a window
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath .\latlat.exe -ArgumentList 'C:\Windows','C:\Users' -PassThru
+          $p = Start-Process -FilePath .\LatLat.exe -ArgumentList 'C:\Windows','C:\Users' -PassThru
           Start-Sleep -Seconds 12
           $p.Refresh()
-          if ($p.HasExited) { throw "latlat.exe exited early (code $($p.ExitCode))" }
-          if ($p.MainWindowHandle -eq 0) { throw "latlat.exe has no main window" }
+          if ($p.HasExited) { throw "LatLat.exe exited early (code $($p.ExitCode))" }
+          if ($p.MainWindowHandle -eq 0) { throw "LatLat.exe has no main window" }
           "alive: pid $($p.Id), title '$($p.MainWindowTitle)', ws $([math]::Round($p.WorkingSet64/1MB)) MB"
       - name: Screenshot
         continue-on-error: true
@@ -118,7 +118,7 @@ jobs:
           }
           "@
           function Click { [U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
-          $p = Start-Process -FilePath .\latlat.exe -ArgumentList 'C:\Users\Public','C:\Windows' -PassThru
+          $p = Start-Process -FilePath .\LatLat.exe -ArgumentList 'C:\Users\Public','C:\Windows' -PassThru
           Start-Sleep -Seconds 10
           $p.Refresh(); $h = $p.MainWindowHandle
           [void][U]::ShowWindow($h, 3); [void][U]::SetForegroundWindow($h); Start-Sleep -Seconds 2
@@ -164,6 +164,15 @@ jobs:
             public static RECT WindowRect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
             [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
             [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+            public static void MediumIconView() {
+              keybd_event(0x11, 0, 0, UIntPtr.Zero); // Ctrl
+              keybd_event(0x10, 0, 0, UIntPtr.Zero); // Shift
+              keybd_event(0x33, 0, 0, UIntPtr.Zero); // 3 = Medium icons in Explorer
+              Thread.Sleep(120);
+              keybd_event(0x33, 0, 2, UIntPtr.Zero);
+              keybd_event(0x10, 0, 2, UIntPtr.Zero);
+              keybd_event(0x11, 0, 2, UIntPtr.Zero);
+            }
             public static string HitChain(int x, int y) {
               var h = WindowFromPoint(new POINT { X = x, Y = y });
               var text = new StringBuilder();
@@ -222,11 +231,12 @@ jobs:
           $folderB = Join-Path $target 'Folder-B'
           New-Item -ItemType Directory -Force -Path $source,$folderA,$folderB | Out-Null
           Set-Content -Path (Join-Path $source 'to-folder.txt') -Value 'folder row drop'
+          Set-Content -Path (Join-Path $source 'to-gap.txt') -Value 'inter-folder gap drop'
           Set-Content -Path (Join-Path $source 'to-target.txt') -Value 'background drop'
           $diagPath = Join-Path $env:TEMP 'LatLat-drop-diag.log'
           Remove-Item $diagPath -Force -ErrorAction SilentlyContinue
           $env:LATLAT_DROP_DIAG = '1'
-          $p = Start-Process -FilePath .\latlat.exe -ArgumentList "`"$target`"" -PassThru
+          $p = Start-Process -FilePath .\LatLat.exe -ArgumentList "`"$target`"" -PassThru
           try {
             Start-Sleep -Seconds 8
             $p.Refresh()
@@ -350,6 +360,75 @@ jobs:
             }
             'BEHAVIOR drag_folder_row: PASS'
 
+            # Switch the Target pane to Medium icons. This creates a genuine empty region between
+            # the two folder items, unlike Details view where full-width row rectangles can touch.
+            [void][DropUi]::SetForegroundWindow($p.MainWindowHandle)
+            [DropUi]::MediumIconView()
+            Start-Sleep -Seconds 2
+            $targetList = [System.Windows.Automation.AutomationElement]::FromHandle($list)
+            $targetItems = $targetList.FindAll([System.Windows.Automation.TreeScope]::Children, $itemCondition)
+            $folderARect = $null; $folderBRect = $null
+            foreach ($item in $targetItems) {
+              $name = $item.Current.Name
+              if ($name -eq 'Folder-A' -or $name.StartsWith('Folder-A,', [StringComparison]::OrdinalIgnoreCase)) { $folderARect = $item.Current.BoundingRectangle }
+              if ($name -eq 'Folder-B' -or $name.StartsWith('Folder-B,', [StringComparison]::OrdinalIgnoreCase)) { $folderBRect = $item.Current.BoundingRectangle }
+            }
+            if ($null -eq $folderARect -or $null -eq $folderBRect) { throw 'Folder-A / Folder-B UIA bounds missing after switching to Medium icons' }
+            $gapCandidates = @()
+            $overlapTop = [math]::Max($folderARect.Top, $folderBRect.Top)
+            $overlapBottom = [math]::Min($folderARect.Bottom, $folderBRect.Bottom)
+            if ($overlapBottom - $overlapTop -ge 8) {
+              if ($folderARect.Right -lt $folderBRect.Left - 4) {
+                $gapCandidates += [pscustomobject]@{ Width = $folderBRect.Left - $folderARect.Right; X = [int](($folderARect.Right + $folderBRect.Left) / 2); Y = [int](($overlapTop + $overlapBottom) / 2) }
+              }
+              if ($folderBRect.Right -lt $folderARect.Left - 4) {
+                $gapCandidates += [pscustomobject]@{ Width = $folderARect.Left - $folderBRect.Right; X = [int](($folderBRect.Right + $folderARect.Left) / 2); Y = [int](($overlapTop + $overlapBottom) / 2) }
+              }
+            }
+            $overlapLeft = [math]::Max($folderARect.Left, $folderBRect.Left)
+            $overlapRight = [math]::Min($folderARect.Right, $folderBRect.Right)
+            if ($overlapRight - $overlapLeft -ge 8) {
+              if ($folderARect.Bottom -lt $folderBRect.Top - 4) {
+                $gapCandidates += [pscustomobject]@{ Width = $folderBRect.Top - $folderARect.Bottom; X = [int](($overlapLeft + $overlapRight) / 2); Y = [int](($folderARect.Bottom + $folderBRect.Top) / 2) }
+              }
+              if ($folderBRect.Bottom -lt $folderARect.Top - 4) {
+                $gapCandidates += [pscustomobject]@{ Width = $folderARect.Top - $folderBRect.Bottom; X = [int](($overlapLeft + $overlapRight) / 2); Y = [int](($folderBRect.Bottom + $folderARect.Top) / 2) }
+              }
+            }
+            $gap = $gapCandidates | Sort-Object Width -Descending | Select-Object -First 1
+            if ($null -eq $gap -or $gap.Width -lt 4) {
+              throw ("No physical gap between Folder-A and Folder-B after Medium-icon layout. A=[$($folderARect.Left),$($folderARect.Top),$($folderARect.Right),$($folderARect.Bottom)] B=[$($folderBRect.Left),$($folderBRect.Top),$($folderBRect.Right),$($folderBRect.Bottom)]")
+            }
+            $listRect = [DropUi]::WindowRect($list)
+            if ($gap.X -le $listRect.Left -or $gap.X -ge $listRect.Right -or $gap.Y -le $listRect.Top -or $gap.Y -ge $listRect.Bottom) {
+              throw ("Computed folder gap is outside the registered list HWND: gap=[$($gap.X),$($gap.Y)] list=[$($listRect.Left),$($listRect.Top),$($listRect.Right),$($listRect.Bottom)]")
+            }
+            $sourceGapItem = $null
+            $sourceGapItems = $sourceWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)
+            foreach ($item in $sourceGapItems) { if ($item.Current.Name.StartsWith('to-gap', [StringComparison]::OrdinalIgnoreCase)) { $sourceGapItem = $item; break } }
+            if ($null -eq $sourceGapItem) { throw 'Source file to-gap.txt row not found' }
+            $sourceGapRect = $sourceGapItem.Current.BoundingRectangle
+            "BEHAVIOR inter-folder gap: A=[$($folderARect.Left),$($folderARect.Top),$($folderARect.Right),$($folderARect.Bottom)] B=[$($folderBRect.Left),$($folderBRect.Top),$($folderBRect.Right),$($folderBRect.Bottom)] point=[$($gap.X),$($gap.Y)] width=$($gap.Width)"
+            [void][DropUi]::SetForegroundWindow($sourceHwnd)
+            [DropUi]::Drag(
+              [int](($sourceGapRect.Left + $sourceGapRect.Right) / 2),
+              [int](($sourceGapRect.Top + $sourceGapRect.Bottom) / 2),
+              $gap.X,
+              $gap.Y,
+              $true)
+            $gapResult = Join-Path $target 'to-gap.txt'
+            for ($attempt = 0; $attempt -lt 15 -and !(Test-Path $gapResult); $attempt++) { Start-Sleep -Seconds 1 }
+            if (!(Test-Path $gapResult)) {
+              $inA = Test-Path (Join-Path $folderA 'to-gap.txt')
+              $inB = Test-Path (Join-Path $folderB 'to-gap.txt')
+              $inSource = Test-Path (Join-Path $source 'to-gap.txt')
+              throw ("Inter-folder gap drop did not go to Target. parent=" + (Test-Path $gapResult) + "; Folder-A=" + $inA + "; Folder-B=" + $inB + "; source=" + $inSource)
+            }
+            if ((Test-Path (Join-Path $folderA 'to-gap.txt')) -or (Test-Path (Join-Path $folderB 'to-gap.txt'))) {
+              throw 'Inter-folder gap drop was incorrectly routed into Folder-A or Folder-B'
+            }
+            'BEHAVIOR drag_inter_folder_gap_to_parent: PASS'
+
             # Drop a second file below the last visible item, still inside the Explorer list.
             $listRect = $targetList.Current.BoundingRectangle
             $blankY = [int][math]::Min($bottom + 24, $listRect.Bottom - 24)
@@ -404,7 +483,7 @@ jobs:
             Get-Process latlat -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 1
             $ini = "side=120`ncols=$cols`ncolr=$colr`n" + ((0..($n - 1) | ForEach-Object { "p$_=$($dirs[$_])`n" }) -join '')
             Set-Content -Path .\latlat.ini -Value $ini -Encoding ascii -NoNewline
-            $p = Start-Process -FilePath .\latlat.exe -PassThru
+            $p = Start-Process -FilePath .\LatLat.exe -PassThru
             Start-Sleep -Seconds 10
             $p.Refresh(); $h = $p.MainWindowHandle
             [void][W]::SetForegroundWindow($h); $h
