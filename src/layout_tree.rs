@@ -115,7 +115,10 @@ impl LayoutTree {
             }
         }
         let mut seen = HashSet::new();
-        visit(&self.root, 0, &mut seen) && !seen.is_empty() && seen.len() <= MAX_PANES
+        visit(&self.root, 0, &mut seen)
+            && !seen.is_empty()
+            && seen.len() <= MAX_PANES
+            && seen.iter().all(|slot| (*slot as usize) < seen.len())
     }
 
     /// Split one leaf; the existing pane stays in the first region and the new slot occupies the second.
@@ -563,7 +566,7 @@ mod tests {
         tree.split_leaf(1, 2, Axis::Horizontal, 4_000).unwrap();
         let encoded = tree.encode();
         assert_eq!(LayoutTree::decode(&encoded).unwrap(), tree);
-        for bad in ["", "L16", "V0(L0,L1)", "V5000(L0,L0)", "H5000(L0,L1)tail", "V10000(L0,L1)"] {
+        for bad in ["", "L16", "L1", "V0(L0,L1)", "V5000(L0,L0)", "V5000(L0,L2)", "H5000(L0,L1)tail", "V10000(L0,L1)"] {
             assert!(LayoutTree::decode(bad).is_err(), "{bad}");
         }
     }
