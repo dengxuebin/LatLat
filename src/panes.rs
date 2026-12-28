@@ -1158,8 +1158,10 @@ pub(crate) fn next_click(prev: Option<Click>, now: Click, bg: bool, ms: u32, cx:
 // buttons and column headers are never background. The column header bar is a list too, a strip along the top:
 // its gaps and dividers report it, so a list/client counts only when it is most of the window
 // (`h` its accessible height, `list_h` the list control's height).
+const ROLE_SYSTEM_CLIENT_ID: u32 = 0x0A; // MSAA ROLE_SYSTEM_CLIENT
+
 pub(crate) fn bg_role(role: u32, h: i32, list_h: i32) -> bool {
-    role == ROLE_SYSTEM_LISTITEM || matches!(role, ROLE_SYSTEM_LIST | ROLE_SYSTEM_CLIENT) && h * 2 > list_h
+    role == ROLE_SYSTEM_LISTITEM || (role == ROLE_SYSTEM_LIST || role == ROLE_SYSTEM_CLIENT_ID) && h * 2 > list_h
 }
 
 // The generation is read before the probe and again after it: a navigation during the probe voids it.
