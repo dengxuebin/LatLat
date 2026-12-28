@@ -2408,7 +2408,7 @@ impl PaneDrop {
         // blank list region (including the gaps between rows) targets the directory being viewed.
         if matches!(target, DropAt::Open) && inside(pg.view, p.x, p.y) {
             if let Some(view) = view_of::<IShellView>(i).and_then(|v| v.GetWindow().ok()) {
-                if let Some(folder) = drop_folder_at(view, POINT { x: pt.x, y: pt.y }, &current_path) {
+                if let Some(folder) = drop_folder_at(i, view, POINT { x: pt.x, y: pt.y }, &current_path) {
                     return DropAt::Row(folder);
                 }
             }
