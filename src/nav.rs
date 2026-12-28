@@ -1639,8 +1639,14 @@ pub(crate) unsafe fn view_list_from(view: HWND, mut h: HWND) -> Option<HWND> {
     }
 }
 
+// The double-click background path keeps its original direct-window test; drag hit testing uses
+// view_list_from above because WindowFromPoint may return a nested child.
 pub(crate) unsafe fn in_view_list(view: HWND, h: HWND) -> bool {
-    view_list_from(view, h).is_some()
+    let mut c = [0u16; 32];
+    let n = GetClassNameW(h, &mut c) as usize;
+    !view.0.is_null()
+        && matches!(String::from_utf16_lossy(&c[..n]).as_str(), "DirectUIHWND" | "SysListView32")
+        && (view == h || IsChild(view, h).as_bool())
 }
 
 // Explorer puts a floor under some columns (Size stops at 90 px) so numbers never get cut, and puts it
