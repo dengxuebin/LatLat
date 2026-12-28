@@ -377,12 +377,17 @@ unsafe fn head_moves(h: HWND) -> Option<(Vec<(HWND, RECT)>, PaneGeo)> {
 }
 
 pub(crate) unsafe fn layout_pane(h: HWND) {
-    let Some((eb, disp)) = app(|a| a.panes.iter().flatten().find(|p| p.hwnd == h).map(|p| (p.eb.clone(), p.disp.clone()))) else {
+    let Some((i, eb, disp)) = app(|a| a.panes.iter().enumerate().find_map(|(i, p)| {
+        p.as_ref().filter(|p| p.hwnd == h).map(|p| (i, p.eb.clone(), p.disp.clone()))
+    })) else {
         return;
     };
     let Some((moves, pg)) = head_moves(h) else { return };
     let ctl = |id: i32| GetDlgItem(Some(h), id).unwrap_or_default();
     move_all(&moves, Some((&eb, pg.view)));
+    // The Shell list can be born at a zero-sized rectangle before the pane's first layout.
+    // Retry after ExplorerBrowser::SetRect gives it its real on-screen bounds.
+    register_view_drop(i);
     show_path_end(ctl(ID_EDIT), &disp);
     sync_addr(h);
     head_rehover(h); // resized, or the tab strip shown / hidden: the tabs and the filter icon moved
