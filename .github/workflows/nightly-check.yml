@@ -230,7 +230,7 @@ jobs:
                 try {
                   $items = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)
                   foreach ($item in $items) {
-                    if ($item.Current.Name -eq 'to-folder.txt') { $sourceWindow = $window; $sourceItem = $item; break }
+                    if ($item.Current.Name.StartsWith('to-folder', [StringComparison]::OrdinalIgnoreCase)) { $sourceWindow = $window; $sourceItem = $item; break }
                   }
                   if ($null -ne $sourceItem) { break }
                 } catch {}
@@ -258,7 +258,7 @@ jobs:
             if ($blankY -le $bottom -or $blankY -ge $listRect.Bottom) { throw "No usable blank list area: bottom=$bottom list=$($listRect.Bottom)" }
             $sourceItem2 = $null
             $sourceItems2 = $sourceWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)
-            foreach ($item in $sourceItems2) { if ($item.Current.Name -eq 'to-target.txt') { $sourceItem2 = $item; break } }
+            foreach ($item in $sourceItems2) { if ($item.Current.Name.StartsWith('to-target', [StringComparison]::OrdinalIgnoreCase)) { $sourceItem2 = $item; break } }
             if ($null -eq $sourceItem2) { throw 'Second source file row not found' }
             $sourceRect2 = $sourceItem2.Current.BoundingRectangle
             [void][DropUi]::SetForegroundWindow([IntPtr]$sourceWindow.Current.NativeWindowHandle)
