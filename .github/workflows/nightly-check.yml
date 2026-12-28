@@ -379,20 +379,20 @@ jobs:
             $overlapBottom = [math]::Min($folderARect.Bottom, $folderBRect.Bottom)
             if ($overlapBottom - $overlapTop -ge 8) {
               if ($folderARect.Right -lt $folderBRect.Left) {
-                $gapCandidates += [pscustomobject]@{ Width = $folderBRect.Left - $folderARect.Right; X = [int](($folderARect.Right + $folderBRect.Left) / 2); Y = [int](($overlapTop + $overlapBottom) / 2) }
+                $gapCandidates += [pscustomobject]@{ Width = $folderBRect.Left - $folderARect.Right; X = [int][math]::Floor(($folderARect.Right + $folderBRect.Left) / 2.0); Y = [int][math]::Floor(($overlapTop + $overlapBottom) / 2.0) }
               }
               if ($folderBRect.Right -lt $folderARect.Left) {
-                $gapCandidates += [pscustomobject]@{ Width = $folderARect.Left - $folderBRect.Right; X = [int](($folderBRect.Right + $folderARect.Left) / 2); Y = [int](($overlapTop + $overlapBottom) / 2) }
+                $gapCandidates += [pscustomobject]@{ Width = $folderARect.Left - $folderBRect.Right; X = [int][math]::Floor(($folderBRect.Right + $folderARect.Left) / 2.0); Y = [int][math]::Floor(($overlapTop + $overlapBottom) / 2.0) }
               }
             }
             $overlapLeft = [math]::Max($folderARect.Left, $folderBRect.Left)
             $overlapRight = [math]::Min($folderARect.Right, $folderBRect.Right)
             if ($overlapRight - $overlapLeft -ge 8) {
               if ($folderARect.Bottom -lt $folderBRect.Top) {
-                $gapCandidates += [pscustomobject]@{ Width = $folderBRect.Top - $folderARect.Bottom; X = [int](($overlapLeft + $overlapRight) / 2); Y = [int](($folderARect.Bottom + $folderBRect.Top) / 2) }
+                $gapCandidates += [pscustomobject]@{ Width = $folderBRect.Top - $folderARect.Bottom; X = [int][math]::Floor(($overlapLeft + $overlapRight) / 2.0); Y = [int][math]::Floor(($folderARect.Bottom + $folderBRect.Top) / 2.0) }
               }
               if ($folderBRect.Bottom -lt $folderARect.Top) {
-                $gapCandidates += [pscustomobject]@{ Width = $folderARect.Top - $folderBRect.Bottom; X = [int](($overlapLeft + $overlapRight) / 2); Y = [int](($folderBRect.Bottom + $folderARect.Top) / 2) }
+                $gapCandidates += [pscustomobject]@{ Width = $folderARect.Top - $folderBRect.Bottom; X = [int][math]::Floor(($overlapLeft + $overlapRight) / 2.0); Y = [int][math]::Floor(($folderBRect.Bottom + $folderARect.Top) / 2.0) }
               }
             }
             $gap = $gapCandidates | Sort-Object Width -Descending | Select-Object -First 1
