@@ -1747,6 +1747,16 @@ mod tests {
         let mut grid = legacy.clone();
         grid.set_heights(vec![3]);
         assert!(grid.layout_tree.is_none());
+
+        // Adding a new split leaf grows the pane count while preserving the dense slot IDs.
+        let mut expanded = Session::default();
+        let mut tree = expanded.effective_tree();
+        tree.split_leaf(0, 4, layout_tree::Axis::Vertical, 5_000).unwrap();
+        expanded.set_tree(tree).unwrap();
+        assert_eq!(expanded.panes(), 5);
+        assert_eq!(expanded.heights.iter().sum::<usize>(), 5);
+        assert!(expanded.layout_tree.as_ref().unwrap().validate());
+        assert_eq!(Session::parse(&expanded.to_ini()), expanded);
     }
 
     #[test]
@@ -5808,6 +5818,8 @@ mod tests { tr("in", "안") }
         }
         assert_eq!(route("addr", "Ctrl+Alt+L"), Typing); // AltGr+L
         assert_eq!((l("Ctrl+Alt+←"), l("Alt+Shift+←"), l("Ctrl+Alt+Shift+↓")), (Nudge(-1, 0), MovePane(-1, 0), Swap(0, 1)));
+        assert_eq!((l("Ctrl+Alt+Num+"), l("Ctrl+Alt+Num*")), (SplitVertical, SplitHorizontal));
+        assert_eq!((route("addr", "Ctrl+Alt+Num+"), route("filter", "Ctrl+Alt+Num*")), (SplitVertical, SplitHorizontal));
         assert_eq!((l("Ctrl+Insert"), l("Ctrl+Num+")), (Shell, Shell));
         // Num/: the list's; the boxes type a '/', Ctrl+Num/ stays the view's
         assert_eq!((l("Num/"), l("Shift+Num/"), route("addr", "Num/"), l("Ctrl+Num/")), (RestoreSel, RestoreSel, BoxKey, Shell));
