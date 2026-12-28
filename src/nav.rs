@@ -2408,15 +2408,15 @@ impl PaneDrop {
         // blank list region (including the gaps between rows) targets the directory being viewed.
         if matches!(target, DropAt::Open) && inside(pg.view, p.x, p.y) {
             if let Some(view) = view_of::<IShellView>(i).and_then(|v| v.GetWindow().ok()) {
-                let screen = POINT { x: pt.x, y: pt.y };
-                if let Some(folder) = drop_folder_at(view, screen, &current_path) {
+                if let Some(folder) = drop_folder_at(view, POINT { x: pt.x, y: pt.y }, &current_path) {
                     return DropAt::Row(folder);
                 }
-                if background_at(view, screen) {
-                    if let Some(background) = background_drop(&current_path, true, true) {
-                        return background;
-                    }
-                }
+            }
+            // This target is registered on the Explorer item-list HWND itself. Anything inside that
+            // body which is not a resolvable child folder is the current directory: blank row gaps,
+            // icon spacing, file rows and the unused list area. Don't fall back to Open/queue here.
+            if let Some(background) = background_drop(&current_path, true, true) {
+                return background;
             }
         }
         target
