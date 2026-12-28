@@ -2200,8 +2200,34 @@ pub(crate) unsafe fn drop_items(d: &Ref<IDataObject>) -> Option<IShellItemArray>
 // A folder's own shell drop target (what Explorer's folder icon takes drops with): copy / move / link by
 // Explorer's rules (same drive moves, Ctrl copies, Shift moves, Alt links, a right-button drag asks), with the
 // shell's conflict dialog, progress and Ctrl+Z; the Recycle Bin's deletes. None: the place takes no drops.
+fn drop_diag(message: impl std::fmt::Display) {
+    if std::env::var_os("LATLAT_DROP_DIAG").is_none() {
+        return;
+    }
+    use std::io::Write;
+    let path = std::env::temp_dir().join("LatLat-drop-diag.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{message}");
+    }
+}
+
 pub(crate) unsafe fn folder_drop_target(place: &str) -> Option<IDropTarget> {
-    place_item(place)?.BindToHandler(None, &BHID_SFUIObject).ok()
+    let item = place_item(place);
+    if item.is_none() {
+        drop_diag(format!("FOLDER_TARGET item=FAIL path={place:?}"));
+        return None;
+    }
+    let target = item.unwrap().BindToHandler(None, &BHID_SFUIObject);
+    match target {
+        Ok(target) => {
+            drop_diag(format!("FOLDER_TARGET bind=OK path={place:?}"));
+            Some(target)
+        }
+        Err(error) => {
+            drop_diag(format!("FOLDER_TARGET bind=FAIL path={place:?} hr={:?}", error.code()));
+            None
+        }
+    }
 }
 
 // A pane place as a shell item: a path or ::{GUID} parses; the Recycle Bin is the known folder.
@@ -2275,19 +2301,26 @@ impl Relay {
         let same = self.to.borrow().as_ref().is_some_and(|(p, _)| p == place);
         if same {
             let t = self.to.borrow().as_ref().and_then(|(_, t)| t.clone());
-            if !t.is_some_and(|t| t.DragOver(keys, *pt, &mut eff).is_ok()) {
+            let result = t.as_ref().map(|target| target.DragOver(keys, *pt, &mut eff));
+            let ok = result.as_ref().is_some_and(|result| result.is_ok());
+            if !ok {
                 eff = DROPEFFECT_NONE;
             }
+            drop_diag(format!("RELAY_OVER same=1 path={place:?} keys={:#x} hr={:?} effect={:#x}", keys.0, result.as_ref().and_then(|r| r.as_ref().err().map(|e| e.code())), eff.0));
             self.eff.set(eff);
             return eff;
         }
         self.leave();
         let t = folder_drop_target(place);
         let data = self.data.borrow().clone();
-        let entered = match (&t, &data) {
-            (Some(t), Some(d)) => t.DragEnter(d, keys, *pt, &mut eff).is_ok(),
-            _ => false,
+        let entered_result = match (&t, &data) {
+            (Some(target), Some(data)) => Some(target.DragEnter(data, keys, *pt, &mut eff)),
+            _ => None,
         };
+        let entered = entered_result.as_ref().is_some_and(|result| result.is_ok());
+        drop_diag(format!("RELAY_ENTER path={place:?} target={} data={} keys={:#x} hr={:?} effect={:#x}",
+            t.is_some(), data.is_some(), keys.0,
+            entered_result.as_ref().and_then(|r| r.as_ref().err().map(|e| e.code())), eff.0));
         *self.to.borrow_mut() = Some((place.to_string(), t.filter(|_| entered)));
         let eff = if entered { eff } else { DROPEFFECT_NONE };
         self.eff.set(eff);
@@ -2313,8 +2346,20 @@ impl Relay {
         self.data.take();
         let mut eff = self.allowed.get();
         match (to, d.as_ref()) {
-            (Some((_, Some(t))), Some(d)) if t.Drop(d, keys, *pt, &mut eff).is_ok() => eff,
-            _ => DROPEFFECT_NONE,
+            (Some((place, Some(t))), Some(d)) => match t.Drop(d, keys, *pt, &mut eff) {
+                Ok(()) => {
+                    drop_diag(format!("RELAY_DROP path={place:?} keys={:#x} effect={:#x}", keys.0, eff.0));
+                    eff
+                }
+                Err(error) => {
+                    drop_diag(format!("RELAY_DROP path={place:?} FAIL hr={:?}", error.code()));
+                    DROPEFFECT_NONE
+                }
+            },
+            (target, data) => {
+                drop_diag(format!("RELAY_DROP missing_target={} missing_data={}", target.is_none(), data.is_none()));
+                DROPEFFECT_NONE
+            }
         }
     }
     pub(crate) unsafe fn end(&self) {
@@ -2436,7 +2481,13 @@ pub(crate) unsafe fn register_view_drop(i: usize) {
         lit: Cell::new(false),
     }
     .into();
-    if RegisterDragDrop(list, &dt).is_ok() {
+    let registered = RegisterDragDrop(list, &dt);
+    let mut rect = RECT::default();
+    _ = GetWindowRect(list, &mut rect);
+    drop_diag(format!("REGISTER pane={i} view={:?} list={:?} class={} rect=({},{},{},{}) hr={:?}",
+        view, list, if window_class_is(list, "DirectUIHWND") { "DirectUIHWND" } else { "SysListView32" },
+        rect.left, rect.top, rect.right, rect.bottom, registered.as_ref().err().map(|e| e.code())));
+    if registered.is_ok() {
         app(|a| {
             if let Some(p) = a.panes.get_mut(i).and_then(|p| p.as_mut()) {
                 p.drop_list = list;
@@ -2485,7 +2536,9 @@ impl PaneDrop {
     // The effect over pt: into another tab's folder by the shell's rules, else the header's own open (#36).
     unsafe fn route(&self, keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) {
         self.relay.keys.set(keys); // also off the tabs: a drop that lands on one enters it with these
-        match self.at(pt) {
+        let target = self.at(pt);
+        drop_diag(format!("ROUTE target={target:?} ok={} keys={:#x} point=({}, {})", self.ok.get(), keys.0, pt.x, pt.y));
+        match target {
             DropAt::Into(k, path) if self.ok.get() => {
                 self.hover(false);
                 *effect = self.relay.over(&path, keys, pt);
@@ -2546,7 +2599,10 @@ impl PaneDrop {
 impl IDropTarget_Impl for PaneDrop_Impl {
     fn DragEnter(&self, d: Ref<IDataObject>, keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         unsafe {
-            self.ok.set(drop_items(&d).is_some());
+            let supported = drop_items(&d).is_some();
+            self.ok.set(supported);
+            drop_diag(format!("DRAG_ENTER hwnd={:?} supported={} keys={:#x} source_effect={:#x} point=({}, {})",
+                self.target_hwnd, supported, keys.0, (*effect).0, pt.x, pt.y));
             self.relay.begin(&d, *effect);
             self.route(keys, pt, effect);
             if let Some(hp) = &self.helper {
@@ -2586,7 +2642,10 @@ impl IDropTarget_Impl for PaneDrop_Impl {
                     _ = hp.Drop(d.as_ref(), &POINT { x: pt.x, y: pt.y }, eff);
                 }
             };
-            match self.at(pt) {
+            let target = self.at(pt);
+            drop_diag(format!("DROP target={target:?} ok={} keys={:#x} allowed={:#x} point=({}, {})",
+                self.ok.get(), keys.0, allowed.0, pt.x, pt.y));
+            match target {
                 // another tab or blank list background: the shell copies / moves into that folder; no queue/open.
                 DropAt::Into(_, path) | DropAt::Background(path) | DropAt::Row(path) if self.ok.get() => {
                     let eff = self.relay.settle(&path, pt);
