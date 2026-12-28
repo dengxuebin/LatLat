@@ -1212,6 +1212,46 @@ pub(crate) unsafe fn background_at(view: HWND, pt: POINT) -> bool {
     view_list_from(view, hit).is_some_and(|list| accessible_background(list, pt))
 }
 
+// A filesystem folder row under the pointer. ExplorerBrowser's DirectUI list uses MSAA item names;
+// resolve that name against the pane's current folder so LatLat can forward the drop to the child's
+// native Shell IDropTarget after taking ownership of the list window's OLE target.
+pub(crate) unsafe fn drop_folder_at(view: HWND, pt: POINT, current_path: &str) -> Option<String> {
+    if !disk_folder(current_path) {
+        return None;
+    }
+    let hit = WindowFromPoint(pt);
+    let list = view_list_from(view, hit)?;
+    if list.0.is_null() {
+        return None;
+    }
+    let mut acc: Option<IAccessible> = None;
+    let mut child = VARIANT::default();
+    AccessibleObjectFromPoint(pt, &mut acc, &mut child).ok()?;
+    let name = acc.as_ref().and_then(|a| {
+        let mut role = a.get_accRole(&child).ok()?;
+        let r = &role.Anonymous.Anonymous;
+        let id = (r.vt == VT_I4).then_some(r.Anonymous.lVal as u32);
+        _ = VariantClear(&mut role);
+        if id != Some(ROLE_SYSTEM_LISTITEM) {
+            return None;
+        }
+        a.get_accName(&child).ok().map(|n| n.to_string())
+    });
+    _ = VariantClear(&mut child);
+    let name = name?;
+    let name = name.trim();
+    if name.is_empty() || name == "." || name == ".." || name.contains(['\\', '/']) {
+        return None;
+    }
+    let candidate = Path::new(current_path).join(name);
+    let meta = std::fs::metadata(&candidate).ok()?;
+    if !meta.is_dir() {
+        return None;
+    }
+    let path = candidate.to_str()?.to_string();
+    disk_folder(&path).then_some(path)
+}
+
 // Same-thread window, so WM_GETOBJECT runs inline; call outside app().
 pub(crate) unsafe fn on_background(m: &MSG) -> bool {
     WindowFromPoint(m.pt) == m.hwnd && accessible_background(m.hwnd, m.pt)
