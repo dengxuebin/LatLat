@@ -1301,10 +1301,55 @@ unsafe fn automation_name_at_point(list: HWND, pt: POINT) -> Option<String> {
     None
 }
 
+// DirectUI's accessible Name may include a localized description, for example
+// "Folder-A, File folder". Match the leading Shell display name, as Explorer-based clients do.
+pub(crate) fn accessible_display_name_matches(accessible_name: &str, shell_name: &str) -> bool {
+    if accessible_name.eq_ignore_ascii_case(shell_name) {
+        return true;
+    }
+    accessible_name
+        .get(..shell_name.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(shell_name))
+        && accessible_name
+            .get(shell_name.len()..)
+            .is_some_and(|tail| tail.starts_with(','))
+}
+
+// Resolve a UIA/MSAA display name against the actual Shell items in the current view.
+// Do not build a path from the accessibility label: Explorer can append localized text to it,
+// and virtualized views can expose a display name that is not the parsing name.
+unsafe fn shell_folder_path_by_accessible_name(i: usize, accessible_name: &str) -> Option<String> {
+    let fv = view_of::<IFolderView2>(i)?;
+    let items = fv
+        .Items::<IShellItemArray>(_SVGIO(SVGIO_ALLVIEW.0 | SVGIO_FLAG_VIEWORDER.0))
+        .or_else(|_| fv.Items::<IShellItemArray>(_SVGIO(SVGIO_ALLVIEW.0)))
+        .ok()?;
+    let count = items.GetCount().ok()?;
+    for index in 0..count {
+        let Ok(item) = items.GetItemAt(index) else { continue };
+        let Ok(attributes) = item.GetAttributes(SFGAO_FLAGS(SFGAO_FOLDER.0 | SFGAO_STREAM.0)) else {
+            continue;
+        };
+        if attributes.0 & SFGAO_FOLDER.0 == 0 || attributes.0 & SFGAO_STREAM.0 != 0 {
+            continue;
+        }
+        let Ok(display) = item.GetDisplayName(SIGDN_NORMALDISPLAY) else { continue };
+        if !accessible_display_name_matches(accessible_name, &pwstr(display)) {
+            continue;
+        }
+        let Ok(file_path) = item.GetDisplayName(SIGDN_FILESYSPATH) else { continue };
+        let path = pwstr(file_path);
+        if disk_folder(&path) && std::fs::metadata(&path).is_ok_and(|meta| meta.is_dir()) {
+            return Some(path);
+        }
+    }
+    None
+}
+
 // A filesystem folder row under the pointer. UIA is primary; the list-root MSAA tree and
-// AccessibleObjectFromPoint are compatibility fallbacks. The filesystem check is definitive:
-// only a real child directory is treated as a folder target.
-pub(crate) unsafe fn drop_folder_at(view: HWND, pt: POINT, current_path: &str) -> Option<String> {
+// AccessibleObjectFromPoint are compatibility fallbacks. Resolve labels against the Shell view
+// itself so localized UIA names still map to the exact child PIDL/path.
+pub(crate) unsafe fn drop_folder_at(i: usize, view: HWND, pt: POINT, current_path: &str) -> Option<String> {
     if !disk_folder(current_path) {
         return None;
     }
@@ -1335,12 +1380,19 @@ pub(crate) unsafe fn drop_folder_at(view: HWND, pt: POINT, current_path: &str) -
 
     for name in names {
         let name = name.trim();
-        if name.is_empty() || name == "." || name == ".." || name.contains('\\') || name.contains('/') {
+        if name.is_empty() {
+            continue;
+        }
+        if let Some(path) = shell_folder_path_by_accessible_name(i, name) {
+            return Some(path);
+        }
+
+        // Last resort for plain filesystem names on views that do not expose a usable Shell item array.
+        if name == "." || name == ".." || name.contains('\\') || name.contains('/') {
             continue;
         }
         let candidate = Path::new(current_path).join(name);
-        let Ok(meta) = std::fs::metadata(&candidate) else { continue };
-        if meta.is_dir() {
+        if std::fs::metadata(&candidate).is_ok_and(|meta| meta.is_dir()) {
             let path = candidate.to_string_lossy().into_owned();
             if disk_folder(&path) {
                 return Some(path);
