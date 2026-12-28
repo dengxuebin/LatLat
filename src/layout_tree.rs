@@ -190,6 +190,17 @@ impl LayoutTree {
             return Err(TreeError::CannotRemoveLastPane);
         };
         self.root = root;
+        fn compact(n: &mut Node, removed: u8) {
+            match n {
+                Node::Leaf(slot) if *slot > removed => *slot -= 1,
+                Node::Leaf(_) => {}
+                Node::Split { first, second, .. } => {
+                    compact(first, removed);
+                    compact(second, removed);
+                }
+            }
+        }
+        compact(&mut self.root, slot);
         if self.validate() { Ok(()) } else { Err(TreeError::InvalidTree) }
     }
 
