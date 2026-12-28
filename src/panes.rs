@@ -48,10 +48,10 @@ pub(crate) unsafe fn create_pane(i: usize) -> Result<Pane> {
     let ev: IExplorerBrowserEvents = Events(slot.clone()).into();
     let cookie = eb.Advise(&ev)?;
     let helper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok(); // drag image over the bar
-    let dt: IDropTarget = PaneDrop { slot: slot.clone(), hwnd: h, ok: Cell::new(false), helper, relay: Relay::default(), lit: Cell::new(false) }.into();
-    _ = RegisterDragDrop(h, &dt);
+    let dt: IDropTarget = PaneDrop { slot: slot.clone(), hwnd: h, target_hwnd: h, ok: Cell::new(false), helper, relay: Relay::default(), lit: Cell::new(false) }.into();
+    _ = RegisterDragDrop(h, &dt); // pane header: open-folder drops
     let pending = Some(app(|a| a.s.cols[i].clone())); // the session's, for the first folder
-    Ok(Pane { hwnd: h, eb, cookie, disp: String::new(), pending, settle: None, recover: None, follow: None, unplugged: None, icon: -1, ticket: 0, slot, spin: None, loading: None, load_framed: false, hist: None, root: false, going: None, moving: None, wait_first: false })
+    Ok(Pane { hwnd: h, eb, drop_list: HWND::default(), cookie, disp: String::new(), pending, settle: None, recover: None, follow: None, unplugged: None, icon: -1, ticket: 0, slot, spin: None, loading: None, load_framed: false, hist: None, root: false, going: None, moving: None, wait_first: false })
 }
 
 // Screen readers otherwise just say "edit", with no word on which of up to 16 panes; redone when a pane changes slot.
@@ -152,6 +152,9 @@ pub(crate) unsafe fn destroy_pane(i: usize) {
         (p, queued)
     });
     if let Some(p) = p {
+        if !p.drop_list.0.is_null() {
+            _ = RevokeDragDrop(p.drop_list);
+        }
         _ = RevokeDragDrop(p.hwnd);
         _ = p.eb.Unadvise(p.cookie);
         _ = IUnknown_SetSite(&p.eb, None);
