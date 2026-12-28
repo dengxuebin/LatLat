@@ -2354,6 +2354,15 @@ unsafe extern "system" fn descendant_class_search(h: HWND, data: LPARAM) -> BOOL
     }
 }
 
+unsafe fn window_class_is(h: HWND, wanted: &str) -> bool {
+    if h.0.is_null() {
+        return false;
+    }
+    let mut class_name = [0u16; 64];
+    let len = GetClassNameW(h, &mut class_name) as usize;
+    String::from_utf16_lossy(&class_name[..len]) == wanted
+}
+
 unsafe fn find_descendant_class(parent: HWND, wanted: &str) -> HWND {
     if parent.0.is_null() {
         return HWND::default();
@@ -2385,10 +2394,25 @@ pub(crate) unsafe fn register_view_drop(i: usize) {
     let Some(view) = view_of::<IShellView>(i).and_then(|v| v.GetWindow().ok()) else {
         return;
     };
-    let def_view = find_descendant_class(view, "SHELLDLL_DefView");
-    let dui = find_descendant_class(def_view, "DirectUIHWND");
-    let list = if !dui.0.is_null() {
+    // Depending on the Windows/Shell version, IShellView::GetWindow may return the
+    // SHELLDLL_DefView itself or a host above it. Accept both shapes before looking for DirectUI.
+    let def_view = if window_class_is(view, "SHELLDLL_DefView") {
+        view
+    } else {
+        find_descendant_class(view, "SHELLDLL_DefView")
+    };
+    let dui = if window_class_is(def_view, "DirectUIHWND") {
+        def_view
+    } else {
+        find_descendant_class(def_view, "DirectUIHWND")
+    };
+    let direct_ui = if !dui.0.is_null() {
         dui
+    } else {
+        find_descendant_class(view, "DirectUIHWND")
+    };
+    let list = if !direct_ui.0.is_null() {
+        direct_ui
     } else {
         find_descendant_class(view, "SysListView32")
     };
