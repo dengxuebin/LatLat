@@ -210,7 +210,28 @@ jobs:
               GC.KeepAlive(cb);
               return found;
             }
+            [StructLayout(LayoutKind.Sequential)] public struct CURSORINFO {
+              public int cbSize, flags; public IntPtr hCursor; public POINT ptScreenPos;
+            }
+            [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO info);
+            [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr hdc, int x, int y, IntPtr icon, int cx, int cy, uint step, IntPtr flickerFree, uint flags);
+            public static string CaptureCursor(string path) {
+              var ci = new CURSORINFO(); ci.cbSize = Marshal.SizeOf(typeof(CURSORINFO));
+              if (!GetCursorInfo(ref ci)) return "GetCursorInfo failed";
+              using (var bmp = new System.Drawing.Bitmap(64, 64))
+              using (var g = System.Drawing.Graphics.FromImage(bmp)) {
+                var hdc = g.GetHdc();
+                DrawIconEx(hdc, 8, 8, ci.hCursor, 48, 48, 0, IntPtr.Zero, 3);
+                g.ReleaseHdc(hdc);
+                bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+              }
+              return String.Format("flags=0x{0:X} hCursor=0x{1:X} screen=({2},{3}) image={4}",
+                ci.flags, ci.hCursor.ToInt64(), ci.ptScreenPos.X, ci.ptScreenPos.Y, path);
+            }
             public static void Drag(int sx, int sy, int tx, int ty, bool ctrl) {
+              Drag(sx, sy, tx, ty, ctrl, null);
+            }
+            public static void Drag(int sx, int sy, int tx, int ty, bool ctrl, string cursorPath) {
               SetCursorPos(sx, sy); Thread.Sleep(400);
               if (ctrl) keybd_event(0x11, 0, 0, UIntPtr.Zero);
               mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); Thread.Sleep(250);
@@ -218,7 +239,8 @@ jobs:
                 SetCursorPos(sx + (tx - sx) * n / 20, sy + (ty - sy) * n / 20);
                 Thread.Sleep(35);
               }
-              Thread.Sleep(500);
+              Thread.Sleep(700);
+              if (!String.IsNullOrEmpty(cursorPath)) Console.WriteLine("BEHAVIOR gap cursor: " + CaptureCursor(cursorPath));
               mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); Thread.Sleep(500);
               if (ctrl) keybd_event(0x11, 0, 0x0002, UIntPtr.Zero);
             }
@@ -415,7 +437,13 @@ jobs:
               [int](($sourceGapRect.Top + $sourceGapRect.Bottom) / 2),
               $gap.X,
               $gap.Y,
-              $true)
+              $true,
+              (Join-Path $PWD 'gap-cursor.png'))
+            if (Test-Path $diagPath) {
+              'DROP DIAGNOSTICS AFTER GAP BEGIN'
+              Get-Content -LiteralPath $diagPath
+              'DROP DIAGNOSTICS AFTER GAP END'
+            }
             $gapResult = Join-Path $target 'to-gap.txt'
             for ($attempt = 0; $attempt -lt 15 -and !(Test-Path $gapResult); $attempt++) { Start-Sleep -Seconds 1 }
             if (!(Test-Path $gapResult)) {
