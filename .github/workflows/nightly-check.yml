@@ -195,6 +195,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path $source,$folderA,$folderB | Out-Null
           Set-Content -Path (Join-Path $source 'to-folder.txt') -Value 'folder row drop'
           Set-Content -Path (Join-Path $source 'to-target.txt') -Value 'background drop'
+          $diagPath = Join-Path $env:TEMP 'LatLat-drop-diag.log'
+          Remove-Item $diagPath -Force -ErrorAction SilentlyContinue
+          $env:LATLAT_DROP_DIAG = '1'
           $p = Start-Process -FilePath .\latlat.exe -ArgumentList "`"$target`"" -PassThru
           try {
             Start-Sleep -Seconds 8
@@ -300,6 +303,13 @@ jobs:
               $rootResult = Join-Path $target 'to-folder.txt'
               $sourceResult = Join-Path $source 'to-folder.txt'
               $found = @(Get-ChildItem -LiteralPath $base -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+              if (Test-Path $diagPath) {
+                'DROP DIAGNOSTICS BEGIN'
+                Get-Content -LiteralPath $diagPath
+                'DROP DIAGNOSTICS END'
+              } else {
+                'DROP DIAGNOSTICS: no file created; custom IDropTarget may not have received DragEnter'
+              }
               throw ("OLE drag onto Folder-A failed: folderA=" + (Test-Path $folderResult) +
                 "; targetRoot=" + (Test-Path $rootResult) + "; source=" + (Test-Path $sourceResult) +
                 "; files=" + ($found -join '; '))
