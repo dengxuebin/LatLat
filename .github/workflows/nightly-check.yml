@@ -457,6 +457,7 @@ jobs:
               "DROP DIAGNOSTICS AFTER GAP: missing $diagPath"
             }
             $gapResult = Join-Path $target 'to-gap.txt'
+            if (Test-Path $diagPath) { 'DROP DIAGNOSTICS AFTER GAP HOVER'; Get-Content -LiteralPath $diagPath }
             for ($attempt = 0; $attempt -lt 15 -and !(Test-Path $gapResult); $attempt++) { Start-Sleep -Seconds 1 }
             if (!(Test-Path $gapResult)) {
               $inA = Test-Path (Join-Path $folderA 'to-gap.txt')
