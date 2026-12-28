@@ -2277,6 +2277,18 @@ unsafe fn prefer_link(data: &IDataObject) {
     }
 }
 
+// Keep LatLat's established file-manager convention while delegating the actual operation to Shell:
+// copy by default, Shift to move, Ctrl to copy, and Alt to leave Shell's link choice untouched.
+fn default_copy_keys(allowed: DROPEFFECT, keys: MODIFIERKEYS_FLAGS, alt_down: bool) -> MODIFIERKEYS_FLAGS {
+    let explicit_copy_or_move = keys.0 & (MK_CONTROL.0 | MK_SHIFT.0) != 0;
+    let source_can_copy = allowed.0 & DROPEFFECT_COPY.0 != 0;
+    if source_can_copy && !explicit_copy_or_move && !alt_down {
+        MODIFIERKEYS_FLAGS(keys.0 | MK_CONTROL.0)
+    } else {
+        keys
+    }
+}
+
 // A drag passed on to one folder's shell drop target at a time. Its target is made once on entering that folder
 // (a lost share can take seconds), left before another is entered, and let go on leave or drop.
 // Never called inside app(): the shell's dialogs run messages that come back into LatLat.
@@ -2296,6 +2308,7 @@ impl Relay {
     }
     // Over `place` now: the effect its target gives (NONE when it has none or says no).
     pub(crate) unsafe fn over(&self, place: &str, keys: MODIFIERKEYS_FLAGS, pt: &POINTL) -> DROPEFFECT {
+        let keys = default_copy_keys(self.allowed.get(), keys, GetKeyState(VK_MENU) < 0);
         self.keys.set(keys);
         let mut eff = self.allowed.get();
         let same = self.to.borrow().as_ref().is_some_and(|(p, _)| p == place);
@@ -2342,6 +2355,7 @@ impl Relay {
     }
     // Dropped: the folder's target does the copy / move / delete itself (its dialogs may run here).
     pub(crate) unsafe fn drop_on(&self, d: &Ref<IDataObject>, keys: MODIFIERKEYS_FLAGS, pt: &POINTL) -> DROPEFFECT {
+        let keys = default_copy_keys(self.allowed.get(), keys, GetKeyState(VK_MENU) < 0);
         let to = self.to.take();
         self.data.take();
         let mut eff = self.allowed.get();
@@ -2778,6 +2792,16 @@ pub(crate) unsafe fn name(pidl: *const ITEMIDLIST, kind: SIGDN) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_drop_policy_is_copy_unless_shift_or_alt() {
+        let allowed = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+        assert_eq!(default_copy_keys(allowed, MODIFIERKEYS_FLAGS(0), false).0, MK_CONTROL.0);
+        assert_eq!(default_copy_keys(allowed, MODIFIERKEYS_FLAGS(MK_SHIFT.0), false).0, MK_SHIFT.0);
+        assert_eq!(default_copy_keys(allowed, MODIFIERKEYS_FLAGS(MK_CONTROL.0), false).0, MK_CONTROL.0);
+        assert_eq!(default_copy_keys(allowed, MODIFIERKEYS_FLAGS(0), true).0, 0);
+        assert_eq!(default_copy_keys(DROPEFFECT_MOVE, MODIFIERKEYS_FLAGS(0), false).0, 0);
+    }
 
     #[test]
     fn follow_list_moves_renamed_folders() {
