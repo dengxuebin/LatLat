@@ -1940,6 +1940,7 @@ pub(crate) unsafe fn on_nav(i: usize, pidl: *const ITEMIDLIST) {
         // (and selects the names it covers) instead of grabbing that row's file.
         _ = fv.SetCurrentFolderFlags(FWF_FULLROWSELECT.0 as u32, 0);
     }
+    register_view_drop(i); // the replacement view and its list exist after navigation completes
     if DARK_ON.load(Ordering::Relaxed) {
         dark_list(h);
     }
@@ -2064,6 +2065,8 @@ impl IExplorerBrowserEvents_Impl for Events_Impl {
     fn OnNavigationPending(&self, pidl: *const ITEMIDLIST) -> Result<()> {
         NAV_GEN.fetch_add(1, Ordering::SeqCst);
         let i = self.0.load(Ordering::SeqCst);
+        // The old Shell view is about to go away; release its list HWND's replacement target first.
+        unsafe { revoke_view_drop(i) };
         // this move's kind for the faint ← / → (nav_counted): browse()'s back or forward, else a new folder
         app(|a| a.panes.get_mut(i).and_then(|p| p.as_mut()).map(|p| p.moving = Some(p.going.take().unwrap_or(Go::New))));
         unsafe {
@@ -2097,7 +2100,8 @@ impl IExplorerBrowserEvents_Impl for Events_Impl {
         let i = self.0.load(Ordering::SeqCst);
         unsafe {
             load_end(i, None);
-            rec_event(i, Nav::Failed, pidl)
+            rec_event(i, Nav::Failed, pidl);
+            register_view_drop(i); // a failed browse can leave the previous view on screen
         };
         app(|a| a.say_nav = a.say_nav.filter(|&p| p != i)); // the tab key's words go with its browse
         app(|a| a.panes.get_mut(i).and_then(|p| p.as_mut()).map(|p| p.moving = None)); // no step taken
