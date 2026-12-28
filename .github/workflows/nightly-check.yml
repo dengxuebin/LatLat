@@ -154,8 +154,11 @@ jobs:
             [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
             [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
             [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+            public static RECT WindowRect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
             [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
             [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
             public static IntPtr FindDescendant(IntPtr parent, string wanted) {
@@ -261,18 +264,36 @@ jobs:
             # Refresh screen-space UIA rectangles after moving both windows.
             $folderRect = $folderItem.Current.BoundingRectangle
             $sourceRect = $sourceItem.Current.BoundingRectangle
+            $targetBounds = [DropUi]::WindowRect($list)
+            $sourceBounds = [DropUi]::WindowRect($sourceHwnd)
+            # UIA may report an item's full logical row even where the child HWND clips it.
+            # Drop only inside the intersection of the row and the actual registered HWND.
+            $targetLeft = [math]::Max($folderRect.Left, $targetBounds.Left)
+            $targetTop = [math]::Max($folderRect.Top, $targetBounds.Top)
+            $targetRight = [math]::Min($folderRect.Right, $targetBounds.Right)
+            $targetBottom = [math]::Min($folderRect.Bottom, $targetBounds.Bottom)
+            $sourceLeft = [math]::Max($sourceRect.Left, $sourceBounds.Left)
+            $sourceTop = [math]::Max($sourceRect.Top, $sourceBounds.Top)
+            $sourceRight = [math]::Min($sourceRect.Right, $sourceBounds.Right)
+            $sourceBottom = [math]::Min($sourceRect.Bottom, $sourceBounds.Bottom)
+            if ($targetRight -le $targetLeft -or $targetBottom -le $targetTop) {
+              throw "Folder-A UIA row has no visible intersection with the registered list HWND. row=[$($folderRect.Left),$($folderRect.Top),$($folderRect.Right),$($folderRect.Bottom)] list=[$($targetBounds.Left),$($targetBounds.Top),$($targetBounds.Right),$($targetBounds.Bottom)]"
+            }
+            if ($sourceRight -le $sourceLeft -or $sourceBottom -le $sourceTop) {
+              throw "Source file UIA row is outside the Explorer window. row=[$($sourceRect.Left),$($sourceRect.Top),$($sourceRect.Right),$($sourceRect.Bottom)] window=[$($sourceBounds.Left),$($sourceBounds.Top),$($sourceBounds.Right),$($sourceBounds.Bottom)]"
+            }
+            $dropX = [int](($targetLeft + $targetRight) / 2)
+            $dropY = [int](($targetTop + $targetBottom) / 2)
+            $startX = [int](($sourceLeft + $sourceRight) / 2)
+            $startY = [int](($sourceTop + $sourceBottom) / 2)
+            "BEHAVIOR hit intersections: source=[$startX,$startY] target=[$dropX,$dropY] list=[$($targetBounds.Left),$($targetBounds.Top),$($targetBounds.Right),$($targetBounds.Bottom)]"
             $bottom = 0.0
             foreach ($item in $targetItems) {
               $rect = $item.Current.BoundingRectangle
               if ($rect.Bottom -gt $bottom) { $bottom = $rect.Bottom }
             }
             "BEHAVIOR tiled windows: source=[$($sourceRect.Left),$($sourceRect.Top),$($sourceRect.Right),$($sourceRect.Bottom)] target=[$($folderRect.Left),$($folderRect.Top),$($folderRect.Right),$($folderRect.Bottom)] screen=$($screen.Width)x$($screen.Height)"
-            [DropUi]::Drag(
-              [int](($sourceRect.Left + $sourceRect.Right) / 2),
-              [int](($sourceRect.Top + $sourceRect.Bottom) / 2),
-              [int](($folderRect.Left + $folderRect.Right) / 2),
-              [int](($folderRect.Top + $folderRect.Bottom) / 2),
-              $true)
+            [DropUi]::Drag($startX, $startY, $dropX, $dropY, $true)
             $folderResult = Join-Path $folderA 'to-folder.txt'
             for ($attempt = 0; $attempt -lt 15 -and !(Test-Path $folderResult); $attempt++) { Start-Sleep -Seconds 1 }
             if (!(Test-Path $folderResult)) {
