@@ -363,9 +363,11 @@ pub(crate) fn tab_hit(strip: RECT, n: usize, cur: usize, x: i32, y: i32, dpi: i3
 pub(crate) enum DropAt {
     // another tab, of a folder on disk or a share: into that folder, as onto the folder in Explorer
     Into(usize, String),
+    // the current pane's file list: its displayed folder is the actual drop destination
+    Current(String),
     // another tab of a shell place (This PC, a library, the Recycle Bin …): nothing, rather than opening here
     Refuse,
-    // the current tab, '+', the strip's empty end, the fields and buttons, tabs off: opened in this pane (#36)
+    // header fields/buttons and other open zones: open the dropped folder here (#36)
     Open,
 }
 

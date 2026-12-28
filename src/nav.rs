@@ -2313,8 +2313,14 @@ impl PaneDrop {
             return DropAt::Open;
         }
         let i = self.slot.load(Ordering::SeqCst);
-        let (list, cur, dpi) = app(|a| (a.s.tab_list(i), a.s.tab[i], a.dpi));
-        let hit = tab_hit(pane_geo(rc.right, rc.bottom, dpi).tabs, list.len(), cur, p.x, p.y, dpi);
+        let (list, cur, dpi, current) = app(|a| (a.s.tab_list(i), a.s.tab[i], a.dpi, a.s.paths[i].clone()));
+        let pg = pane_geo(rc.right, rc.bottom, dpi);
+        // The list body is a real folder drop surface: files dropped anywhere in its blank area go
+        // into the folder this pane displays. Do not use Open here (that opens the dropped item's parent).
+        if inside(pg.view, p.x, p.y) {
+            return DropAt::Current(current);
+        }
+        let hit = tab_hit(pg.tabs, list.len(), cur, p.x, p.y, dpi);
         drop_at(hit, cur, &list)
     }
     // Shades tab k as the mouse does (None: off again).
@@ -2333,7 +2339,12 @@ impl PaneDrop {
                 *effect = self.relay.over(&path, keys, pt);
                 self.light((*effect != DROPEFFECT_NONE).then_some(k)); // a folder that says no isn't lit
             }
-            DropAt::Into(..) | DropAt::Refuse => {
+            DropAt::Current(path) if self.ok.get() => {
+                self.light(None);
+                *effect = self.relay.over(&path, keys, pt);
+                self.hover(*effect != DROPEFFECT_NONE); // visible feedback over the actual destination pane
+            }
+            DropAt::Into(..) | DropAt::Current(..) | DropAt::Refuse => {
                 self.relay.leave();
                 self.hover(false);
                 self.light(None);
@@ -2424,8 +2435,8 @@ impl IDropTarget_Impl for PaneDrop_Impl {
                 }
             };
             match self.at(pt) {
-                // into another tab's folder: the shell copies / moves; this pane stays where it is (no queue)
-                DropAt::Into(_, path) if self.ok.get() => {
+                // into another tab or the current pane's folder: the shell performs the actual copy / move.
+                DropAt::Into(_, path) | DropAt::Current(path) if self.ok.get() => {
                     let eff = self.relay.settle(&path, pt);
                     image_off(eff); // the drag image goes before a conflict or confirm dialog can come up
                     if eff != DROPEFFECT_NONE {
@@ -2434,7 +2445,7 @@ impl IDropTarget_Impl for PaneDrop_Impl {
                     self.relay.end();
                     return Ok(());
                 }
-                DropAt::Into(..) | DropAt::Refuse => {}
+                DropAt::Into(..) | DropAt::Current(..) | DropAt::Refuse => {}
                 DropAt::Open => {
                     self.relay.end();
                     let eff = drop_pick(allowed);
