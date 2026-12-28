@@ -219,6 +219,7 @@ jobs:
             }
             if ($null -eq $folderItem) { throw ("Folder-A UIA row not found; rows: " + (($targetItems | ForEach-Object { $_.Current.Name }) -join '; ')) }
             $folderRect = $folderItem.Current.BoundingRectangle
+            "BEHAVIOR drop target row: name='$($folderItem.Current.Name)' bounds=[$($folderRect.Left),$($folderRect.Top),$($folderRect.Right),$($folderRect.Bottom)] list=$list"
 
             Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') -ArgumentList "`"$source`"" | Out-Null
             $sourceWindow = $null; $sourceItem = $null
@@ -249,7 +250,14 @@ jobs:
               $true)
             $folderResult = Join-Path $folderA 'to-folder.txt'
             for ($attempt = 0; $attempt -lt 15 -and !(Test-Path $folderResult); $attempt++) { Start-Sleep -Seconds 1 }
-            if (!(Test-Path $folderResult)) { throw 'OLE drag onto Folder-A did not place the file in Folder-A' }
+            if (!(Test-Path $folderResult)) {
+              $rootResult = Join-Path $target 'to-folder.txt'
+              $sourceResult = Join-Path $source 'to-folder.txt'
+              $found = @(Get-ChildItem -LiteralPath $base -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+              throw ("OLE drag onto Folder-A failed: folderA=" + (Test-Path $folderResult) +
+                "; targetRoot=" + (Test-Path $rootResult) + "; source=" + (Test-Path $sourceResult) +
+                "; files=" + ($found -join '; '))
+            }
             'BEHAVIOR drag_folder_row: PASS'
 
             # Drop a second file below the last visible item, still inside the Explorer list.
