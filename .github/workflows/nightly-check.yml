@@ -142,8 +142,8 @@ jobs:
       - name: Drag from Explorer onto a folder row and list background
         shell: pwsh
         run: |
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
-          Add-Type @"
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing.Common
+          Add-Type -ReferencedAssemblies ([System.Drawing.Bitmap].Assembly.Location) @"
           using System;
           using System.Text;
           using System.Threading;
@@ -443,6 +443,8 @@ jobs:
               'DROP DIAGNOSTICS AFTER GAP BEGIN'
               Get-Content -LiteralPath $diagPath
               'DROP DIAGNOSTICS AFTER GAP END'
+            } else {
+              "DROP DIAGNOSTICS AFTER GAP: missing $diagPath"
             }
             $gapResult = Join-Path $target 'to-gap.txt'
             for ($attempt = 0; $attempt -lt 15 -and !(Test-Path $gapResult); $attempt++) { Start-Sleep -Seconds 1 }
