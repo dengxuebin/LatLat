@@ -142,7 +142,7 @@ jobs:
       - name: Drag from Explorer onto a folder row and list background
         shell: pwsh
         run: |
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
           Add-Type @"
           using System;
           using System.Text;
