@@ -534,18 +534,64 @@ pub(crate) unsafe fn end_drag() {
     redraw_all();
 }
 
-// Ctrl+Alt+arrow (tmux's resize-pane): the active pane's splitter moves 32 px that way, as if dragged; held, it keeps
-// going. As in a drag only the guide bar moves; the panes follow once the key is let go (end_nudge).
+// Ctrl+Alt+arrow (tmux's resize-pane): move the nearest adjoining divider 32 px; works for grids and split trees.
 pub(crate) unsafe fn nudge_split(dx: i32, dy: i32, repeat: bool) {
-    // Err: why not (only the 60 px minimum is PaneMin; zoomed, mid-drag or no border that way are NoBorder)
     let moved = app(|a| {
-        if a.zoom.is_some() || a.drag.is_some() || a.s.layout_tree.is_some() {
+        if a.zoom.is_some() || a.drag.is_some() {
             return Err(Fail::NoBorder);
         }
-        let Some((d, sign)) = nudge_target(&a.s.heights, a.s.active, dx, dy) else { return Err(Fail::NoBorder) };
         let g = geo(a);
-        let (step, min) = (sign * 32 * a.dpi / 96, 60 * a.dpi / 96);
-        // the splitter's spot as the mouse hands it to drag_ratio: the gap's middle less half a gap = the cell's end
+        let (step, min, active) = (32 * a.dpi / 96, 60 * a.dpi / 96, a.s.active as u8);
+
+        if let Some(tree) = a.s.layout_tree.as_mut() {
+            let (axis, direction) = if dx != 0 {
+                (layout_tree::Axis::Vertical, dx.signum())
+            } else {
+                (layout_tree::Axis::Horizontal, dy.signum())
+            };
+            let Some((path, depth)) = tree.nudge_target(active, axis, direction) else {
+                return Err(Fail::NoBorder);
+            };
+            let Some(split) = g.tree_splits.iter().find(|s| s.path == path && s.depth == depth && s.axis == axis) else {
+                return Err(Fail::NoBorder);
+            };
+            let (start, length, cut, min_first, min_second) = match axis {
+                layout_tree::Axis::Vertical => (
+                    split.parent.left,
+                    split.parent.right - split.parent.left,
+                    split.divider.left,
+                    split.min_first,
+                    split.min_second,
+                ),
+                layout_tree::Axis::Horizontal => (
+                    split.parent.top,
+                    split.parent.bottom - split.parent.top,
+                    split.divider.top,
+                    split.min_first,
+                    split.min_second,
+                ),
+            };
+            let available = length - g.gap;
+            if available < min_first.saturating_add(min_second) {
+                return Err(Fail::PaneMin);
+            }
+            let old_first = cut - start;
+            let new_first = (old_first + direction * step).clamp(min_first, available - min_second);
+            if new_first == old_first {
+                return Err(Fail::PaneMin);
+            }
+            let ratio = ((new_first as i64 * 10_000 + available as i64 / 2) / available as i64)
+                .clamp(1, 9_999) as u16;
+            if tree.set_ratio_path(path, depth, ratio).is_err() {
+                return Err(Fail::NoBorder);
+            }
+            a.nudge = Some(Hit::Tree(path, depth, axis));
+            return Ok(());
+        }
+
+        let Some((d, sign)) = nudge_target(&a.s.heights, a.s.active, dx, dy) else {
+            return Err(Fail::NoBorder);
+        };
         let (r, k, end, start, len) = match d {
             Hit::Col(k) => (&mut a.s.colr, k, g.xs.get(k).map(|x| x.1), g.gx, g.w - g.pad - g.gx),
             Hit::Row(c, k) => {
@@ -556,9 +602,9 @@ pub(crate) unsafe fn nudge_split(dx: i32, dy: i32, repeat: bool) {
         };
         let Some(end) = end.filter(|_| k + 1 < r.len()) else { return Err(Fail::NoBorder) };
         let old = r[k];
-        drag_ratio(r, k, end + step, start, len, g.gap, min);
+        drag_ratio(r, k, end + sign * step, start, len, g.gap, min);
         if (r[k] - old).abs() < 1e-9 {
-            return Err(Fail::PaneMin); // already at the 60 px minimum
+            return Err(Fail::PaneMin);
         }
         a.nudge = Some(d);
         Ok(())
