@@ -702,7 +702,21 @@ pub(crate) extern "system" fn pane_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
             WM_LBUTTONDOWN if pane_of(h).is_some_and(|i| on_strip(h, i, lp)) => {
                 let (x, y) = ((lp.0 & 0xffff) as i16 as i32, (lp.0 >> 16 & 0xffff) as i16 as i32);
                 if let Some(i) = pane_of(h) {
-                    tab_mouse(h, i, x, y, TabClick::Left);
+                    let mut rc = RECT::default();
+                    _ = GetClientRect(h, &mut rc);
+                    let dpi = app(|a| a.dpi);
+                    let (n, cur) = app(|a| (a.s.tab_list(i).len(), a.s.tab[i]));
+                    match tab_hit(pane_geo(rc.right, rc.bottom, dpi).tabs, n, cur, x, y, dpi) {
+                        Some(TabHit::Tab(k)) => {
+                            set_active(i);
+                            if !tab_drag_begin(h, i, k, x, y) {
+                                tab_mouse(h, i, x, y, TabClick::Left);
+                            }
+                        }
+                        _ => {
+                            tab_mouse(h, i, x, y, TabClick::Left);
+                        }
+                    }
                 }
             }
             WM_LBUTTONDBLCLK => {
@@ -746,10 +760,18 @@ pub(crate) extern "system" fn pane_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
             }
             WM_MOUSEMOVE => {
                 let (x, y) = ((lp.0 & 0xffff) as i16 as i32, (lp.0 >> 16 & 0xffff) as i16 as i32);
+                if tab_drag_move(h, x, y) {
+                    return LRESULT(0);
+                }
                 let k = pane_of(h).and_then(|i| crumb_at(h, i, x, y)).flatten().map(|(k, ..)| k);
                 crumb_hover(h, k);
                 head_hover(h, head_hot_of(h, x, y));
             }
+            WM_LBUTTONUP if app(|a| a.tab_drag.is_some_and(|d| a.panes.get(d.from).and_then(|p| p.as_ref()).is_some_and(|p| p.hwnd == h))) => {
+                let (x, y) = ((lp.0 & 0xffff) as i16 as i32, (lp.0 >> 16 & 0xffff) as i16 as i32);
+                tab_drag_finish(h, x, y);
+            }
+            WM_CAPTURECHANGED | WM_CANCELMODE => tab_drag_cancel(h),
             // only this pane's: another pane's hot target is already that pane's
             WM_MOUSELEAVE => {
                 if app(|a| a.crumb_hot.is_some_and(|(w, _)| w == h)) {

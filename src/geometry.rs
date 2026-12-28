@@ -378,6 +378,19 @@ pub(crate) fn tab_rects(strip: RECT, n: usize, dpi: i32) -> (Vec<RECT>, RECT) {
     (tabs, RECT { left: x, top: strip.top + s(3), right: x + plus, bottom: strip.bottom })
 }
 
+// A drag point in the strip means an insertion slot: the left or right half of a tab,
+// its boundary, the empty tail, or the '+' area. This deliberately includes the space between tab labels.
+pub(crate) fn tab_insert_at(strip: RECT, n: usize, x: i32, y: i32, dpi: i32) -> Option<usize> {
+    if !inside(strip, x, y) {
+        return None;
+    }
+    let (tabs, plus) = tab_rects(strip, n, dpi);
+    if inside(plus, x, y) {
+        return Some(n);
+    }
+    tabs.iter().position(|r| x < (r.left + r.right) / 2).or(Some(tabs.len()))
+}
+
 // The × on a tab, at its right end; only on tabs wide enough to keep some name.
 pub(crate) fn tab_close_rect(tab: RECT, dpi: i32) -> Option<RECT> {
     let s = |v: i32| v * dpi / 96;
@@ -685,6 +698,17 @@ mod tests {
         // 150 px: no thread of an address or filter, and ⇄ clear of up
         let p = at(150, 96, Wide::No);
         assert_eq!(row(&p).map(|r| r.right - r.left), [0, 24, 0, 24, 62, 0, 24, 0]);
+    }
+
+    #[test]
+    fn tab_insert_hit_tests() {
+        let strip = RECT { left: 0, top: 0, right: 500, bottom: 26 };
+        let (tabs, plus) = tab_rects(strip, 3, 96);
+        assert_eq!(tab_insert_at(strip, 3, tabs[0].left + 1, 12, 96), Some(0));
+        assert_eq!(tab_insert_at(strip, 3, tabs[0].right - 1, 12, 96), Some(1));
+        assert_eq!(tab_insert_at(strip, 3, plus.left + 1, 12, 96), Some(3));
+        assert_eq!(tab_insert_at(strip, 3, -1, 12, 96), None);
+        assert_eq!(tab_insert_at(strip, 3, 10, 30, 96), None);
     }
 
     #[test]

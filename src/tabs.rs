@@ -1,5 +1,15 @@
 use crate::*;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TabDrag {
+    pub(crate) from: usize,
+    pub(crate) index: usize,
+    pub(crate) start: (i32, i32), // pane-client point where the tab was pressed
+    pub(crate) start_screen: (i32, i32), // screen point for the system drag threshold
+    pub(crate) dragging: bool,
+    pub(crate) target: Option<(usize, usize)>, // destination pane and insertion slot
+}
+
 // ---------- tabs: one Explorer view per pane, the tabs are folders it switches between ----------
 
 // View menu: show / hide every pane's strip. The tabs stay put while hidden.
@@ -201,6 +211,239 @@ unsafe fn move_tab(i: usize, k: usize, d: i32) {
 // Ctrl+Shift+PgUp / Ctrl+Shift+PgDn: the current tab.
 pub(crate) unsafe fn move_cur_tab(i: usize, d: i32) {
     move_tab(i, app(|a| a.s.tab[i]), d);
+}
+
+
+// A tab title starts as a click. Capture lets us recognise a real drag without changing click selection.
+pub(crate) unsafe fn tab_drag_begin(h: HWND, i: usize, k: usize, x: i32, y: i32) -> bool {
+    let can = app(|a| {
+        let n = a.s.tab_list(i).len();
+        a.tab_drag.is_none() && k < n && n > 1
+    });
+    if !can {
+        return false;
+    }
+    let mut start_screen = POINT { x, y };
+    if !ClientToScreen(h, &mut start_screen).as_bool() {
+        return false;
+    }
+    _ = SetCapture(h);
+    if GetCapture() != h {
+        return false;
+    }
+    app(|a| a.tab_drag = Some(TabDrag {
+        from: i,
+        index: k,
+        start: (x, y),
+        start_screen: (start_screen.x, start_screen.y),
+        dragging: false,
+        target: None,
+    }));
+    true
+}
+
+// Find the visible pane under the pointer and turn its strip position into an insertion slot.
+unsafe fn tab_drag_target(point: POINT) -> Option<(usize, usize)> {
+    let (panes, dpi) = app(|a| {
+        (a.panes.iter().enumerate().filter_map(|(i, p)| p.as_ref().map(|p| (i, p.hwnd))).collect::<Vec<_>>(), a.dpi)
+    });
+    for (i, h) in panes {
+        let mut wr = RECT::default();
+        if !IsWindowVisible(h).as_bool() || WindowFromPoint(point) != h || GetWindowRect(h, &mut wr).is_err() || !inside(wr, point.x, point.y) {
+            continue;
+        }
+        let mut p = point;
+        if !ScreenToClient(h, &mut p).as_bool() {
+            continue;
+        }
+        let mut rc = RECT::default();
+        if GetClientRect(h, &mut rc).is_err() {
+            continue;
+        }
+        let strip = pane_geo(rc.right, rc.bottom, dpi).tabs;
+        let n = app(|a| a.s.tab_list(i).len());
+        if let Some(at) = tab_insert_at(strip, n, p.x, p.y, dpi) {
+            return Some((i, at));
+        }
+    }
+    None
+}
+
+// Called from the captured pane's WM_MOUSEMOVE. Returns true once the system drag threshold is crossed.
+pub(crate) unsafe fn tab_drag_move(h: HWND, x: i32, y: i32) -> bool {
+    let Some(d) = app(|a| a.tab_drag.filter(|d| a.panes.get(d.from).and_then(|p| p.as_ref()).is_some_and(|p| p.hwnd == h))) else {
+        return false;
+    };
+    let mut point = POINT { x, y };
+    if !ClientToScreen(h, &mut point).as_bool() {
+        return false;
+    }
+    if !d.dragging {
+        let (cx, cy) = (GetSystemMetrics(SM_CXDRAG).max(1), GetSystemMetrics(SM_CYDRAG).max(1));
+        if (point.x - d.start_screen.0).abs() < cx && (point.y - d.start_screen.1).abs() < cy {
+            return false;
+        }
+    }
+    let target = tab_drag_target(point);
+    let changed = app(|a| {
+        let Some(drag) = a.tab_drag.as_mut().filter(|drag| drag.from == d.from && drag.index == d.index) else {
+            return None;
+        };
+        let old = drag.target;
+        drag.dragging = true;
+        drag.target = target;
+        (old != target).then_some((old, target))
+    });
+    if let Some((old, new)) = changed {
+        let mut panes = Vec::new();
+        if let Some((i, _)) = old {
+            panes.push(i);
+        }
+        if let Some((i, _)) = new {
+            if !panes.contains(&i) {
+                panes.push(i);
+            }
+        }
+        for i in panes {
+            repaint_tabs(i);
+        }
+    }
+    true
+}
+
+// A same-pane drop is a reorder. A cross-pane drop moves the tab to the chosen insertion slot.
+unsafe fn tab_drag_commit(from: usize, k: usize, to: usize, at: usize) -> bool {
+    if from == to {
+        let changed = app(|a| {
+            let n = a.s.tab_list(from).len();
+            if n < 2 || k >= n {
+                return false;
+            }
+            let destination = at.min(n);
+            let final_index = if destination > k { destination - 1 } else { destination };
+            if final_index == k {
+                return false;
+            }
+            let mut pos = k;
+            while pos < final_index {
+                if !a.s.move_tab(from, pos, 1) {
+                    return false;
+                }
+                pos += 1;
+            }
+            while pos > final_index {
+                if !a.s.move_tab(from, pos, -1) {
+                    return false;
+                }
+                pos -= 1;
+            }
+            true
+        });
+        if changed {
+            repaint_tabs(from);
+            rehover_pane(from);
+        }
+        return changed;
+    }
+
+    let before = app(|a| (
+        a.s.tabs[from].clone(),
+        a.s.tab[from],
+        a.s.tabs[to].clone(),
+        a.s.tab[to],
+        a.s.paths[from].clone(),
+        a.s.paths[to].clone(),
+    ));
+    let Some((path, src_to, dst_to)) = app(|a| {
+        let list = a.s.tab_list(from);
+        if list.len() < 2 || k >= list.len() {
+            return None;
+        }
+        let path = list[k].clone();
+        let src_to = a.s.close_tab(from, k);
+        let insert_at = at.min(a.s.tab_list(to).len());
+        let dst_to = a.s.reopen_tab(to, Some(insert_at), &path);
+        Some((path, src_to, dst_to))
+    }) else {
+        return false;
+    };
+
+    let src_ok = src_to.as_ref().is_none_or(|p| go_near(from, p));
+    let dst_ok = dst_to.as_ref().is_none_or(|p| go_near(to, p));
+    if !src_ok || !dst_ok {
+        app(|a| {
+            a.s.tabs[from] = before.0.clone();
+            a.s.tab[from] = before.1;
+            a.s.tabs[to] = before.2.clone();
+            a.s.tab[to] = before.3;
+        });
+        // If one navigation started but the other one couldn't, restore the original folders.
+        if src_ok && src_to.is_some() {
+            _ = go_near(from, &before.4);
+        }
+        if dst_ok && dst_to.is_some() {
+            _ = go_near(to, &before.5);
+        }
+        fail(Fail::FolderCantOpen, if !src_ok { src_to.as_deref().unwrap_or(&path) } else { &path });
+        repaint_tabs(from);
+        repaint_tabs(to);
+        return false;
+    }
+
+    set_active(to);
+    focus_view(to);
+    repaint_tabs(from);
+    repaint_tabs(to);
+    rehover_pane(from);
+    rehover_pane(to);
+    true
+}
+
+// Finish on mouse-up. A plain click follows the original tab-click path; only a real drag moves a tab.
+pub(crate) unsafe fn tab_drag_finish(h: HWND, x: i32, y: i32) {
+    let d = app(|a| {
+        let mine = a.tab_drag.is_some_and(|d| a.panes.get(d.from).and_then(|p| p.as_ref()).is_some_and(|p| p.hwnd == h));
+        if mine { a.tab_drag.take() } else { None }
+    });
+    let Some(d) = d else { return };
+    if GetCapture() == h {
+        _ = ReleaseCapture();
+    }
+    if !d.dragging {
+        _ = tab_mouse(h, d.from, d.start.0, d.start.1, TabClick::Left);
+        return;
+    }
+    let mut point = POINT { x, y };
+    if ClientToScreen(h, &mut point).as_bool() {
+        if let Some((to, at)) = tab_drag_target(point) {
+            _ = tab_drag_commit(d.from, d.index, to, at);
+        }
+    }
+    repaint_tabs(d.from);
+    if let Some((to, _)) = d.target {
+        if to != d.from {
+            repaint_tabs(to);
+        }
+    }
+}
+
+// Capture lost / Escape / modal loop: discard the insertion marker without changing either pane.
+pub(crate) unsafe fn tab_drag_cancel(h: HWND) {
+    let d = app(|a| {
+        let mine = a.tab_drag.is_some_and(|d| a.panes.get(d.from).and_then(|p| p.as_ref()).is_some_and(|p| p.hwnd == h));
+        if mine { a.tab_drag.take() } else { None }
+    });
+    if GetCapture() == h {
+        _ = ReleaseCapture();
+    }
+    if let Some(d) = d {
+        repaint_tabs(d.from);
+        if let Some((to, _)) = d.target {
+            if to != d.from {
+                repaint_tabs(to);
+            }
+        }
+    }
 }
 
 // Alt+1 … Alt+8: the nth tab, Alt+9: the last one. No such tab: nothing.
@@ -461,6 +704,7 @@ pub(crate) unsafe fn paint_tabs(
     accent: u32,
     hot: Option<HeadHot>,
     icons: Option<(&IImageList, &[i32])>,
+    insert: Option<usize>,
 ) {
     let s = |v: i32| v * dpi / 96;
     if pg.tabs.bottom <= pg.tabs.top {
@@ -516,4 +760,10 @@ pub(crate) unsafe fn paint_tabs(
         square(plus, pal().bg);
     }
     text(dc, plus, "+", font, if hot_plus { pal().text } else { pal().sub }, DT_CENTER);
+    if let Some(k) = insert {
+        let k = k.min(rects.len());
+        let x = rects.get(k).map_or_else(|| rects.last().map_or(plus.left, |r| r.right), |r| r.left);
+        let w = s(3).max(2);
+        fill(dc, RECT { left: x - w / 2, top: pg.tabs.top + s(1), right: x + (w + 1) / 2, bottom: pg.tabs.bottom - s(2) }, accent);
+    }
 }

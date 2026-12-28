@@ -919,6 +919,9 @@ pub(crate) unsafe fn paint_pane(h: HWND) {
         })
     });
     let ilist = if folder >= 0 || tabs.is_some() { small_ilist() } else { app(|a| a.ilist.clone()) };
+    let insert_at = app(|a| a.tab_drag.and_then(|d| {
+        if d.dragging { d.target.and_then(|(slot, at)| (Some(slot) == i).then_some(at)) } else { None }
+    }));
     let crumbs_on = GetDlgItem(Some(h), ID_EDIT).is_ok_and(|e| !IsWindowVisible(e).as_bool());
     let filtered = i.is_some_and(|i| FILTERS.lock().is_ok_and(|f| !f[i].is_empty()));
     let (head, ink) = header_colors(h);
@@ -983,7 +986,7 @@ pub(crate) unsafe fn paint_pane(h: HWND) {
             }
         }
         if let Some((list, cur, icons)) = &tabs {
-            paint_tabs(dc, &pg, list, *cur, dpi, font, focus_c, hot_head, ilist.as_ref().map(|il| (il, icons.as_slice())));
+            paint_tabs(dc, &pg, list, *cur, dpi, font, focus_c, hot_head, ilist.as_ref().map(|il| (il, icons.as_slice())), insert_at);
         }
         // a folder slow to open: the bar flows just above the list, over the tab strip's foot or the header's.
         // On tabs (strip or current tab card) and on an idle header the focus colour; on the active header its ink
