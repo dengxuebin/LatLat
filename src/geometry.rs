@@ -825,6 +825,9 @@ mod tests {
             w: 1000, h: 600, top: 34, bot: 576, pad: 8, gap: 8, side: 240, tree, gx: 256, zoom,
             xs: vec![(256, 620), (628, 992)],
             ys: vec![vec![(34, 300), (308, 576)], vec![(34, 576)]],
+            tree_panes: vec![],
+            tree_splits: vec![],
+            freeform: false,
         };
         let g = two(true, false);
         for d in [Hit::Side, Hit::Col(0), Hit::Row(0, 0)] {
