@@ -214,7 +214,7 @@ impl Session {
 
     /// Stores a validated freeform tree and keeps legacy grid metadata as a safe fallback.
     /// Pane slots remain dense and stable; existing paths, views, tabs and Explorer instances are untouched.
-    pub(crate) fn set_tree(&mut self, tree: layout_tree::LayoutTree) -> Result<(), layout_tree::TreeError> {
+    pub(crate) fn set_tree(&mut self, tree: layout_tree::LayoutTree) -> std::result::Result<(), layout_tree::TreeError> {
         let count = tree.pane_count();
         if !tree.validate() || count == 0 || count > MAXP {
             return Err(layout_tree::TreeError::InvalidTree);
