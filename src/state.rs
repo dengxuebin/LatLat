@@ -6,6 +6,7 @@ use crate::*;
 pub(crate) struct Pane {
     pub(crate) hwnd: HWND,
     pub(crate) eb: IExplorerBrowser,
+    pub(crate) drop_list: HWND, // deepest Explorer list window with LatLat's OLE drop target installed
     pub(crate) cookie: u32,
     pub(crate) disp: String,
     pub(crate) pending: Option<String>, // columns to put on when the next folder shows (session restore, open in)
