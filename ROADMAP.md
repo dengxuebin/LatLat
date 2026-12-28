@@ -34,17 +34,17 @@ Move from inherited Grids identity to a distinct LatLat application identity as 
 
 ## Stage 2 — Flexible pane layout system
 
-**Status: Design documented; implementation planned**
+**Status: Core integrated; end-to-end validation in progress**
 
 The inherited Grids layout is columns-first: columns share full-height tracks, while rows can be independently divided within each column. LatLat is intended to go beyond that model.
 
 - [x] Choose a recursive split-tree model and document migration, interaction and acceptance criteria in [Freeform Layout Design](docs/FREEFORM_LAYOUT.md).
-- [ ] Implement the freeform workspace so panes can be split and resized independently.
-- [ ] Support unequal pane sizes and deliberate offsets rather than requiring every pane to align to shared full-height columns.
+- [x] Implement the freeform workspace so panes can be split and resized independently (keyboard split commands, divider drag and double-click equalize).
+- [x] Support unequal pane sizes and deliberate offsets rather than requiring every pane to align to shared full-height columns.
 - [ ] Add useful alignment guides, snapping and safe resize constraints.
-- [ ] Prevent accidental pane overlap or inaccessible panes while preserving the ability to create intentionally asymmetric layouts.
-- [ ] Save, name, switch and restore layouts.
-- [ ] Make layout persistence robust across window resizing and monitor/DPI changes.
+- [x] Prevent accidental pane overlap or inaccessible panes through recursive minimum-size constraints.
+- [x] Save, name, switch and restore versioned split trees in settings and named sessions.
+- [ ] Complete Windows validation of persistence across window resizing, monitor/DPI changes and mixed-DPI displays.
 
 ## Stage 3 — Complete theme system
 
@@ -78,4 +78,4 @@ The inherited Grids layout is columns-first: columns share full-height tracks, w
 
 LatLat will use its own three-part version sequence, beginning with `0.1.0` for the first LatLat-branded development release. Versions before `1.0.0` are pre-release development versions; `1.0.0` will indicate the first stable LatLat release.
 
-The Rust package and generated binary are now named `latlat` at version `0.1.0`. New named sessions use `.latlat`; the reader continues to accept legacy `.grids` and `.qdr` sessions. The inherited application icon and a dedicated release-publication workflow remain to be completed.
+The Rust package and generated binary are named `latlat` at version `0.1.0`. New named sessions use `.latlat`; the reader continues to accept legacy `.grids` and `.qdr` sessions. The LatLat icon and tag-triggered release workflow are in place; no public release has been published yet.
