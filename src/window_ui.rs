@@ -364,8 +364,8 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                     return DefWindowProcW(h, msg, wp, lp);
                 };
                 let c = match d {
-                    Hit::Side | Hit::Col(_) => IDC_SIZEWE,
-                    Hit::Row(..) => IDC_SIZENS,
+                    Hit::Side | Hit::Col(_) | Hit::Tree(_, _, layout_tree::Axis::Vertical) => IDC_SIZEWE,
+                    Hit::Row(..) | Hit::Tree(_, _, layout_tree::Axis::Horizontal) => IDC_SIZENS,
                 };
                 SetCursor(LoadCursorW(None, c).ok());
                 return LRESULT(1);
@@ -393,6 +393,13 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                         Hit::Side => a.s.side = x - g.pad - g.gap / 2,
                         Hit::Col(k) => drag_ratio(&mut a.s.colr, k, x - g.gap / 2, g.gx, g.w - g.pad - g.gx, g.gap, min),
                         Hit::Row(c, k) => drag_ratio(&mut a.s.rowr[c], k, y - g.gap / 2, g.top, g.bot - g.top, g.gap, min),
+                        Hit::Tree(path, depth, _) => {
+                            if let Some(ratio) = tree_ratio_at(&g, d, x, y) {
+                                if let Some(tree) = a.s.layout_tree.as_mut() {
+                                    let _ = tree.set_ratio_path(path, depth, ratio);
+                                }
+                            }
+                        }
                     }
                     a.s.side = kept_side(a.s.tree, a.s.side, geo(a).side);
                     Some(())
@@ -413,6 +420,11 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                     Some(Hit::Side) => a.s.side = 240 * a.dpi / 96,
                     Some(Hit::Col(_)) => a.s.colr = even(a.s.heights.len()),
                     Some(Hit::Row(c, _)) => a.s.rowr[c] = even(a.s.heights[c]),
+                    Some(Hit::Tree(path, depth, _)) => {
+                        if let Some(tree) = a.s.layout_tree.as_mut() {
+                            let _ = tree.set_ratio_path(path, depth, 5_000);
+                        }
+                    }
                     None => {}
                 });
                 relayout();
