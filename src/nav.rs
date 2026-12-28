@@ -2330,6 +2330,63 @@ pub(crate) struct PaneDrop {
     pub(crate) lit: Cell<bool>, // a tab lightened for the drop (head_hover)
 }
 
+// ExplorerBrowser's Shell view registers its own OLE target on the item-list HWND. The pane-header
+// target alone never receives body drops; replace that deeper registration after each navigation.
+pub(crate) unsafe fn revoke_view_drop(i: usize) {
+    let old = app(|a| a.panes.get_mut(i).and_then(|p| p.as_mut()).map(|p| std::mem::replace(&mut p.drop_list, HWND::default())));
+    if let Some(h) = old.filter(|h| !h.0.is_null()) {
+        _ = RevokeDragDrop(h);
+    }
+}
+
+pub(crate) unsafe fn register_view_drop(i: usize) {
+    let Some((slot, pane_hwnd, path, old)) = app(|a| {
+        let p = a.panes.get(i)?.as_ref()?;
+        Some((p.slot.clone(), p.hwnd, a.s.paths[i].clone(), p.drop_list))
+    }) else {
+        return;
+    };
+    if !disk_folder(&path) {
+        return; // virtual Shell places keep ExplorerBrowser's own target (Recycle Bin etc.)
+    }
+    let Some(view) = view_of::<IShellView>(i).and_then(|v| v.GetWindow().ok()) else {
+        return;
+    };
+    let dui = FindWindowExW(Some(view), None, w!("DirectUIHWND"), PCWSTR::null()).unwrap_or_default();
+    let list = if !dui.0.is_null() {
+        dui
+    } else {
+        FindWindowExW(Some(view), None, w!("SysListView32"), PCWSTR::null()).unwrap_or_default()
+    };
+    if list.0.is_null() || list == old {
+        return;
+    }
+    if !old.0.is_null() {
+        _ = RevokeDragDrop(old);
+    }
+    // ExplorerBrowser installs its synchronous Shell target here. OLE chooses the deepest
+    // registered HWND, so this list-level target must replace it, not sit on the pane parent.
+    _ = RevokeDragDrop(list);
+    let helper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok();
+    let dt: IDropTarget = PaneDrop {
+        slot,
+        hwnd: pane_hwnd,
+        target_hwnd: list,
+        ok: Cell::new(false),
+        helper,
+        relay: Relay::default(),
+        lit: Cell::new(false),
+    }
+    .into();
+    if RegisterDragDrop(list, &dt).is_ok() {
+        app(|a| {
+            if let Some(p) = a.panes.get_mut(i).and_then(|p| p.as_mut()) {
+                p.drop_list = list;
+            }
+        });
+    }
+}
+
 impl PaneDrop {
     // Where screen point pt is in the header: another tab's folder, a tab that takes no drops, or (#36) open.
     unsafe fn at(&self, pt: &POINTL) -> DropAt {
