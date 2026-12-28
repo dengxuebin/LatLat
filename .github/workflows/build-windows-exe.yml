@@ -55,10 +55,7 @@ jobs:
           cp "$exe" grids.exe
           bytes=$(stat -c '%s' grids.exe)
           sha=$(sha256sum grids.exe | cut -d ' ' -f 1)
-          echo "### Windows x64 build" >> "$GITHUB_STEP_SUMMARY"
-          echo "- File: `grids.exe`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Size: `$bytes bytes` ($((bytes / 1024)) KiB)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- SHA-256: `$sha`" >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "### Windows x64 build" "- File: grids.exe" "- Size: ${bytes} bytes ($((bytes / 1024)) KiB)" "- SHA-256: ${sha}" >> "$GITHUB_STEP_SUMMARY"
           echo "EXE_BYTES=$bytes" >> "$GITHUB_ENV"
           echo "SHA256=$sha" >> "$GITHUB_ENV"
 
