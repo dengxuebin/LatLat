@@ -5015,6 +5015,18 @@ mod tests { tr("in", "안") }
         assert_eq!(not, [false; 7]);
     }
 
+    // Blank space between file-list rows targets the folder being viewed, not either adjacent folder item.
+    // This is deliberately a Shell folder target, so Shift/Control and the native conflict/progress UI are preserved.
+    #[test]
+    fn background_drop_targets_the_current_parent_directory() {
+        let dir = r"C:\\Work\\Photos";
+        assert_eq!(background_drop(dir, true, true), Some(DropAt::Background(dir.into())));
+        assert_eq!(background_drop(dir, false, true), None); // not within the Explorer list
+        assert_eq!(background_drop(dir, true, false), None); // an item row, not blank space
+        assert_eq!(background_drop(THIS_PC, true, true), None); // virtual shell place
+        assert_eq!(background_drop(r"\\?\\C:\\Work", true, true), None); // not a normal parsing path
+    }
+
     // The header's mouse shading names exactly what a click there hits: tab_hit in the strip (the × only
     // on the current tab, nothing on the bare strip), the filter icon where on_kind_icon opens the menu.
     #[test]
