@@ -1375,6 +1375,8 @@ mod tests {
         assert!(!next(p, Click { gen: 2, ..c(200, 10, 10) }, true).1);
 
         assert!(bg_role(33, 917, 917) && bg_role(34, 19, 917));
+        assert!(bg_role(10, 917, 917)); // DirectUI's unoccupied client area
+        assert!(!bg_role(10, 25, 917)); // a small client child is not the list background
         assert!([20, 43, 25, 3, 62].iter().all(|&r| !bg_role(r, 917, 917)));
         assert!(!bg_role(33, 25, 917)); // the column header bar (its dividers and gaps)
 
