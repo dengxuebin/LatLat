@@ -1315,6 +1315,21 @@ pub(crate) fn accessible_display_name_matches(accessible_name: &str, shell_name:
             .is_some_and(|tail| tail.starts_with(','))
 }
 
+#[cfg(test)]
+mod drop_name_tests {
+    use super::accessible_display_name_matches;
+
+    #[test]
+    fn accessible_folder_labels_match_shell_display_names() {
+        assert!(accessible_display_name_matches("Folder-A", "Folder-A"));
+        assert!(accessible_display_name_matches("Folder-A, File folder", "Folder-A"));
+        assert!(accessible_display_name_matches("folder-a, 文件夹", "Folder-A"));
+        assert!(!accessible_display_name_matches("Folder-AB, File folder", "Folder-A"));
+        assert!(!accessible_display_name_matches("File folder, Folder-A", "Folder-A"));
+        assert!(!accessible_display_name_matches("Other folder", "Folder-A"));
+    }
+}
+
 // Resolve a UIA/MSAA display name against the actual Shell items in the current view.
 // Do not build a path from the accessibility label: Explorer can append localized text to it,
 // and virtualized views can expose a display name that is not the parsing name.
