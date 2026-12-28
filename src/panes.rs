@@ -1316,6 +1316,56 @@ pub(crate) unsafe fn swap_panes(i: usize, j: usize) {
     focus_view(j);
 }
 
+/// Split the active Explorer pane without rebuilding any existing pane or its hosted Explorer view.
+pub(crate) unsafe fn split_active(axis: layout_tree::Axis) {
+    let result = app(|a| {
+        if a.drag.is_some() || a.zoom.is_some() {
+            return Err(Fail::NoBorder);
+        }
+        let old_count = a.s.panes();
+        if old_count >= MAXP {
+            return Err(Fail::NoBorder);
+        }
+        let new_slot = old_count;
+        let mut tree = a.s.effective_tree();
+        tree.split_leaf(a.s.active as u8, new_slot as u8, axis, 5_000).map_err(|_| Fail::NoBorder)?;
+        let g = geo(a);
+        let min = 60 * a.dpi / 96;
+        if tree.pixel_layout(
+            (g.w - g.pad - g.gx).max(0),
+            (g.bot - g.top).max(0),
+            g.gap,
+            min,
+            min,
+        ).is_none() {
+            return Err(Fail::PaneMin);
+        }
+        a.s.set_tree(tree).map_err(|_| Fail::NoBorder)?;
+        a.s.active = new_slot;
+        a.zoom = None;
+        a.status_key.clear();
+        forget_sel(a);
+        a.dirty = session_dirty(&a.s, a.base.as_ref());
+        Ok(new_slot)
+    });
+    match result {
+        Ok(i) => {
+            // relayout -> sync_panes creates only the new slot; existing ExplorerBrowser HWNDs stay put.
+            relayout();
+            redraw_all();
+            let h = app(|a| a.panes.get(i).and_then(Option::as_ref).map(|p| p.hwnd)).unwrap_or_default();
+            if !h.0.is_null() {
+                app(|a| a.focus_req = h); // if its first navigation is still pending, focus it on arrival
+            }
+            focus_view(i);
+            request_tree_sync();
+            mark_drive();
+            refresh_save_button();
+        }
+        Err(why) => fail(why, ""),
+    }
+}
+
 // Like tmux's pane zoom: the active pane takes the whole grid until toggled back or another pane is picked.
 pub(crate) unsafe fn toggle_zoom() {
     if app(|a| a.drag.is_some() || a.s.panes() <= 1) {
