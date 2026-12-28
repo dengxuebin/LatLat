@@ -155,12 +155,40 @@ jobs:
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+            [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+            [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
             [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
             [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
             public static RECT WindowRect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
             [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
             [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+            public static string HitChain(int x, int y) {
+              var h = WindowFromPoint(new POINT { X = x, Y = y });
+              var text = new StringBuilder();
+              for (int depth = 0; h != IntPtr.Zero && depth < 10; depth++) {
+                var cls = new StringBuilder(128);
+                GetClassNameW(h, cls, cls.Capacity);
+                if (depth > 0) text.Append(" <- ");
+                text.Append(h.ToInt64().ToString("X")).Append(":").Append(cls);
+                h = GetParent(h);
+              }
+              return text.ToString();
+            }
+            public static string ChildClasses(IntPtr parent) {
+              var text = new StringBuilder();
+              EnumProc cb = (h, l) => {
+                var cls = new StringBuilder(128);
+                GetClassNameW(h, cls, cls.Capacity);
+                if (text.Length > 0) text.Append("; ");
+                text.Append(h.ToInt64().ToString("X")).Append(":").Append(cls);
+                return text.Length < 3000;
+              };
+              EnumChildWindows(parent, cb, IntPtr.Zero);
+              GC.KeepAlive(cb);
+              return text.ToString();
+            }
             public static IntPtr FindDescendant(IntPtr parent, string wanted) {
               IntPtr found = IntPtr.Zero;
               EnumProc cb = (h, l) => {
@@ -290,6 +318,8 @@ jobs:
             $startX = [int](($sourceLeft + $sourceRight) / 2)
             $startY = [int](($sourceTop + $sourceBottom) / 2)
             "BEHAVIOR hit intersections: source=[$startX,$startY] target=[$dropX,$dropY] list=[$($targetBounds.Left),$($targetBounds.Top),$($targetBounds.Right),$($targetBounds.Bottom)]"
+            "BEHAVIOR WindowFromPoint chain: " + [DropUi]::HitChain($dropX, $dropY)
+            "BEHAVIOR registered list descendant classes: " + [DropUi]::ChildClasses($pane)
             $bottom = 0.0
             foreach ($item in $targetItems) {
               $rect = $item.Current.BoundingRectangle
