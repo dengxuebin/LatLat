@@ -313,12 +313,16 @@ jobs:
             if ($sourceRight -le $sourceLeft -or $sourceBottom -le $sourceTop) {
               throw "Source file UIA row is outside the Explorer window. row=[$($sourceRect.Left),$($sourceRect.Top),$($sourceRect.Right),$($sourceRect.Bottom)] window=[$($sourceBounds.Left),$($sourceBounds.Top),$($sourceBounds.Right),$($sourceBounds.Bottom)]"
             }
-            $dropX = [int](($targetLeft + $targetRight) / 2)
+            # A ListItem's UIA rectangle spans the entire details row, including the Date/Type/Size
+            # columns. Start and land inside the left Name column (after the icon), not at row centre:
+            # the source must actually grab the file name and the target must hit the folder name cell.
+            $dropX = [int][math]::Min($targetLeft + 70, $targetRight - 8)
             $dropY = [int](($targetTop + $targetBottom) / 2)
-            $startX = [int](($sourceLeft + $sourceRight) / 2)
+            $startX = [int][math]::Min($sourceLeft + 70, $sourceRight - 8)
             $startY = [int](($sourceTop + $sourceBottom) / 2)
-            "BEHAVIOR hit intersections: source=[$startX,$startY] target=[$dropX,$dropY] list=[$($targetBounds.Left),$($targetBounds.Top),$($targetBounds.Right),$($targetBounds.Bottom)]"
-            "BEHAVIOR WindowFromPoint chain: " + [DropUi]::HitChain($dropX, $dropY)
+            "BEHAVIOR name-column points: source=[$startX,$startY] target=[$dropX,$dropY]"
+            "BEHAVIOR source WindowFromPoint chain: " + [DropUi]::HitChain($startX, $startY)
+            "BEHAVIOR target WindowFromPoint chain: " + [DropUi]::HitChain($dropX, $dropY)
             "BEHAVIOR registered list descendant classes: " + [DropUi]::ChildClasses($pane)
             $bottom = 0.0
             foreach ($item in $targetItems) {
