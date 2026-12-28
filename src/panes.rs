@@ -1177,17 +1177,14 @@ pub(crate) fn confirm(cand: (usize, isize), query: impl FnOnce() -> (Option<isiz
 }
 
 // Same-thread window, so WM_GETOBJECT runs inline; call outside app().
-pub(crate) unsafe fn on_background(m: &MSG) -> bool {
-    if WindowFromPoint(m.pt) != m.hwnd {
-        return false;
-    }
+unsafe fn accessible_background(win: HWND, pt: POINT) -> bool {
     let mut acc: Option<IAccessible> = None;
     let mut child = VARIANT::default();
-    if AccessibleObjectFromPoint(m.pt, &mut acc, &mut child).is_err() {
+    if AccessibleObjectFromPoint(pt, &mut acc, &mut child).is_err() {
         return false;
     }
-    let mut win = RECT::default();
-    _ = GetWindowRect(m.hwnd, &mut win);
+    let mut rect = RECT::default();
+    _ = GetWindowRect(win, &mut rect);
     let bg = acc.and_then(|a| {
         let (mut l, mut t, mut w, mut h) = (0, 0, 0, 0);
         _ = a.accLocation(&mut l, &mut t, &mut w, &mut h, &child);
@@ -1195,12 +1192,24 @@ pub(crate) unsafe fn on_background(m: &MSG) -> bool {
     });
     let bg = bg.is_some_and(|(mut role, h)| {
         let r = &role.Anonymous.Anonymous;
-        let bg = r.vt == VT_I4 && bg_role(r.Anonymous.lVal as u32, h, win.bottom - win.top);
+        let bg = r.vt == VT_I4 && bg_role(r.Anonymous.lVal as u32, h, rect.bottom - rect.top);
         _ = VariantClear(&mut role);
         bg
     });
     _ = VariantClear(&mut child);
     bg
+}
+
+// A point in the view's blank list area (including the gaps between rows), not on an item.
+// PaneDrop uses this when OLE routes an otherwise unclaimed body drop to the pane host.
+pub(crate) unsafe fn background_at(view: HWND, pt: POINT) -> bool {
+    let hit = WindowFromPoint(pt);
+    !hit.0.is_null() && in_view_list(view, hit) && accessible_background(hit, pt)
+}
+
+// Same-thread window, so WM_GETOBJECT runs inline; call outside app().
+pub(crate) unsafe fn on_background(m: &MSG) -> bool {
+    WindowFromPoint(m.pt) == m.hwnd && accessible_background(m.hwnd, m.pt)
 }
 
 // A double-click on empty space in a list goes up a folder: (pane, generation, view window) when this press
