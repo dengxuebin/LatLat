@@ -2308,7 +2308,7 @@ impl Relay {
     }
     // Over `place` now: the effect its target gives (NONE when it has none or says no).
     pub(crate) unsafe fn over(&self, place: &str, keys: MODIFIERKEYS_FLAGS, pt: &POINTL) -> DROPEFFECT {
-        let keys = default_copy_keys(self.allowed.get(), keys, GetKeyState(VK_MENU.0) < 0);
+        let keys = default_copy_keys(self.allowed.get(), keys, GetKeyState(VK_MENU.0 as i32) < 0);
         self.keys.set(keys);
         let mut eff = self.allowed.get();
         let same = self.to.borrow().as_ref().is_some_and(|(p, _)| p == place);
@@ -2355,7 +2355,7 @@ impl Relay {
     }
     // Dropped: the folder's target does the copy / move / delete itself (its dialogs may run here).
     pub(crate) unsafe fn drop_on(&self, d: &Ref<IDataObject>, keys: MODIFIERKEYS_FLAGS, pt: &POINTL) -> DROPEFFECT {
-        let keys = default_copy_keys(self.allowed.get(), keys, GetKeyState(VK_MENU.0) < 0);
+        let keys = default_copy_keys(self.allowed.get(), keys, GetKeyState(VK_MENU.0 as i32) < 0);
         let to = self.to.take();
         self.data.take();
         let mut eff = self.allowed.get();
