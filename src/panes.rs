@@ -1204,7 +1204,7 @@ unsafe fn accessible_background(win: HWND, pt: POINT) -> bool {
 // PaneDrop uses this when OLE routes an otherwise unclaimed body drop to the pane host.
 pub(crate) unsafe fn background_at(view: HWND, pt: POINT) -> bool {
     let hit = WindowFromPoint(pt);
-    !hit.0.is_null() && in_view_list(view, hit) && accessible_background(hit, pt)
+    view_list_from(view, hit).is_some_and(|list| accessible_background(list, pt))
 }
 
 // Same-thread window, so WM_GETOBJECT runs inline; call outside app().
