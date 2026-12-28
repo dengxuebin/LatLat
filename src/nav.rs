@@ -1631,7 +1631,7 @@ pub(crate) unsafe fn view_list_from(view: HWND, mut h: HWND) -> Option<HWND> {
         if h == view {
             return None;
         }
-        let parent = GetParent(h);
+        let parent = GetParent(h).ok()?;
         if parent.0.is_null() || parent == h {
             return None;
         }
