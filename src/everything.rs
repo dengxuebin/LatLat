@@ -80,6 +80,7 @@ pub(crate) struct EvState {
     wheel: i32, // wheel delta short of a notch (touchpads send less than 120)
     said: String,    // last words sent to a screen reader, not sent twice in a row
     scope_new: bool, // Alt+O just turned "only under this folder" on/off: said before the next answer
+    modal: bool, // Windows confirmation / shell operation temporarily owns activation
 }
 
 thread_local! {
@@ -804,10 +805,14 @@ unsafe fn ev_delete(permanent: bool) {
             full
         ));
         let title = HSTRING::from(tr("Permanent delete", "영구 삭제"));
-        if MessageBoxW(Some(h), &question, &title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES {
+        ev(|e| e.modal = true);
+        let confirmed = MessageBoxW(Some(h), &question, &title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+        ev(|e| e.modal = false);
+        if !confirmed {
             return;
         }
     }
+    ev(|e| e.modal = true);
     let result = (|| -> Result<bool> {
         let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
         op.SetOwnerWindow(h)?;
@@ -818,6 +823,7 @@ unsafe fn ev_delete(permanent: bool) {
         op.PerformOperations()?;
         Ok(op.GetAnyOperationsAborted()?.as_bool())
     })();
+    ev(|e| e.modal = false);
     match result {
         Ok(false) => {
             set_note(if permanent {
@@ -1170,7 +1176,7 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     _ = InvalidateRect(Some(h), None, false);
                 }
             }
-            WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)),
+            WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE && !ev(|e| e.modal) => _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)),
             WM_DESTROY => {
                 _ = KillTimer(Some(h), TIMER_EV_SAY);
                 // the box's name and keys come off (out of ev()), however the popup goes, so a reused HWND
