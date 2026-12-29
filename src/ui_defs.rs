@@ -480,7 +480,7 @@ Num*\tInvert the selection\n\
 Num/\tRestore the earlier selection in this folder: the items selected before a stray click, Esc or a trip to another folder (again: back to the one before; also T in the ⇄ menu)\n\
 Shift+F2\tCompare with another pane's folder: the files only on one side or newer there are selected in both panes (by name, size and date modified; then Ctrl+M, C copies them; also I in the ⇄ menu)\n\
 Insert\tSelect or deselect the focused item and move to the next (hold to mark several in a row)\n\
-Ctrl+F\tSearch with Everything (same full-PC results and syntax as Ctrl+Shift+F; type to search)\n\\
+Ctrl+F\tSearch with Everything in this pane (matches appear in the file-list area; full-PC index and Everything syntax)\n\\
 Alt+↓ in the filter\tFile types: pictures, videos, documents ... (or click the filter's icon)\n\\
 Ctrl+Shift+F\tSearch the whole PC with Everything, while it runs (same search as Ctrl+F or the orange magnifier): ↑/↓ choose, Enter shows the item in the active pane, Ctrl+Enter opens a folder, Alt+O only under this folder\n\\
 Ctrl+T / Ctrl+W\tNew tab (same folder) / close tab, with tabs on (View menu)\n\
@@ -496,7 +496,7 @@ Shift+F7\tNew text file (named, selected and ready to rename)\n\
 Ctrl+F7\tMove the selected items into a new folder named after them, ready to rename (Ctrl+Z moves them back)\n\
 Shift+F5\tCopy the selected items next to them with the date and time added: Report.docx → Report (2026-11-27 14.30).docx (Ctrl+Z removes the copies)\n\
 F6 / Shift+F6\tMove between file list, address bar, filter, folder tree and the top toolbar (on the toolbar: ←/→ pick, Enter press, Shift+F10 drive / Recycle Bin menu, Esc back to the list)\n\
-Enter / Esc\tIn the address bar: go / cancel; in the search field: open results / close or clear the query\n\
+Enter / Esc\tAddress bar: go / cancel; Filter: open the selected Everything result / clear the query and return to the file list\n\
 Ctrl+H\tShow hidden files\n\
 F3, Space\tQuick preview of the focused file: pictures, text and code, Markdown, CSV tables, Office / PDF / HTML / mail (files up to 10 MB), HWP / HWPX, ZIP contents, folders; anything else as a card of facts (arrows or the wheel: previous / next file without closing; on long text the wheel scrolls first and moves on past the end; PgUp / PgDn: scroll; Enter on an online-only cloud file: download it and preview; Esc: close, also while it is still opening)\n\
 Del / Shift+Del, F2\tIn the preview: the file shown to the Recycle Bin / deleted for good (Windows asks as in Explorer; the preview moves on to the next file), or renamed in its header (Enter / Esc)\n\
