@@ -552,6 +552,7 @@ pub(crate) unsafe fn open_ev_from_filter(i: usize) {
         (e.tip, e.tip_row, e.drag) = (tip, None, None);
         (e.waiting, e.failed, e.last) = (false, false, raw.clone());
     });
+    _ = SetWindowSubclass(edit, Some(ev_filter_wheel_proc), EV_FILTER_SUBCLASS, 0);
     _ = SetWindowPos(list, Some(HWND_TOP), view.left, view.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     ev_send();
 }
@@ -591,6 +592,20 @@ fn ev_inline_rows(height: i32, dpi: i32) -> usize {
     let top = s(6 + 30 + 4 + 26 + 2);
     let rh = s(EV_RH).max(1);
     ((height - top).max(0) / rh) as usize
+}
+
+const EV_FILTER_SUBCLASS: usize = 0xE771;
+
+// The Filter edit keeps keyboard focus while results are embedded below it. Forward wheel input
+// over that area to the result surface instead of letting the single-line edit consume it.
+unsafe extern "system" fn ev_filter_wheel_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
+    if msg == WM_MOUSEWHEEL {
+        let target = ev(|e| if e.inline && e.edit == h { e.h } else { HWND::default() });
+        if !target.0.is_null() {
+            return SendMessageW(target, msg, wp, lp);
+        }
+    }
+    DefSubclassProc(h, msg, wp, lp)
 }
 
 unsafe fn open_ev_at(anchor: Option<HWND>, initial: Option<String>) {
@@ -1220,7 +1235,9 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 _ = KillTimer(Some(h), TIMER_EV_SAY);
                 // The standalone popup owns an edit; the embedded view points at the pane's persistent Filter edit.
                 let (edit, inline) = ev(|e| (e.edit, e.inline));
-                if !inline && !edit.0.is_null() {
+                if inline && !edit.0.is_null() {
+                    _ = RemoveWindowSubclass(edit, Some(ev_filter_wheel_proc), EV_FILTER_SUBCLASS);
+                } else if !edit.0.is_null() {
                     a11y_clear(edit);
                 }
                 ev(|e| {
