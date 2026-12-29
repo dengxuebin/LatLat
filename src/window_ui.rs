@@ -2036,15 +2036,15 @@ pub(crate) unsafe fn set_language(ko: bool) {
 // The Alt / F10 menu contains only the entries explicitly kept in the compact View menu.
 // The two appearance switches live inside Colour theme, not at the root level.
 pub(crate) const VIEW_TOP: [(usize, &str, &str); 11] = [
-    (ID_TREE, "Folder tree\\tCtrl+Shift+E", "폴더 트리\\tCtrl+Shift+E"),
+    (ID_TREE, "Folder tree\tCtrl+Shift+E", "폴더 트리\\tCtrl+Shift+E"),
     (ID_TABS, "Tabs in panes", "패널 탭"),
-    (ID_HIDDEN, "Show hidden files\\tCtrl+H", "숨김 파일 표시\\tCtrl+H"),
+    (ID_HIDDEN, "Show hidden files\tCtrl+H", "숨김 파일 표시\\tCtrl+H"),
     (ID_EXT, "Show file name extensions", "파일 확장명 표시"),
     (ID_DBLUP, "Double-click empty space: parent folder", "빈 곳 더블클릭: 위 폴더로"),
-    (ID_HOTKEY, "Bring LatLat to front from anywhere\\tWin+Alt+E", "어디서나 LatLat 불러오기\\tWin+Alt+E"),
+    (ID_HOTKEY, "Bring LatLat to front from anywhere\tWin+Alt+E", "어디서나 LatLat 불러오기\\tWin+Alt+E"),
     (ID_BRING_HERE, "Bring LatLat to the desktop I'm using", "LatLat를 지금 쓰는 데스크톱으로 불러오기"),
     (ID_TO_MOUSE, "Win+Alt+E brings LatLat to the monitor with the mouse", "Win+Alt+E로 부르면 마우스가 있는 모니터로"),
-    (ID_CTXMENU, "Add \\"Open in LatLat\\" to Explorer's right-click menu", "탐색기 오른쪽 클릭 메뉴에 \\"LatLat에서 열기\\" 추가"),
+    (ID_CTXMENU, "Add \"Open in LatLat\" to Explorer's right-click menu", "탐색기 오른쪽 클릭 메뉴에 \"LatLat에서 열기\" 추가"),
     (ID_DEFOPEN, "Open folders in LatLat instead of Explorer", "폴더를 탐색기 대신 LatLat로 열기"),
     (ID_THEME_MENU, "Colour theme", "색상 테마"),
 ];
@@ -2062,7 +2062,7 @@ pub(crate) const VIEW_THEME_PRESETS: [(usize, &str, &str); 4] = [
     (ID_THEME_DRACULA, "Dracula", "Dracula"),
 ];
 pub(crate) const VIEW_END: [(usize, &str, &str); 2] = [
-    (ID_KEYS, "Keyboard shortcuts\\tCtrl+/", "단축키\\tCtrl+/"),
+    (ID_KEYS, "Keyboard shortcuts\tCtrl+/", "단축키\tCtrl+/"),
     (ID_ABOUT, "About LatLat", "LatLat 정보"),
 ];
 
@@ -2116,8 +2116,6 @@ pub(crate) unsafe fn make_menus() -> Result<HMENU> {
     AppendMenuW(colors, MF_SEPARATOR, 0, PCWSTR::null())?;
     item(colors, MF_STRING, ID_ACCENT_PICK, tr("Custom...", "직접 선택..."))?;
     item(view, MF_POPUP, colors.0 as usize, tr("Selection colour", "선택 색"))?;
-    AppendMenuW(view, MF_SEPARATOR, 0, PCWSTR::null())?;
-    item(view, MF_STRING, ID_LANG, "한국어 (Korean)")?;
     AppendMenuW(view, MF_SEPARATOR, 0, PCWSTR::null())?;
     for (id, en, ko) in VIEW_END {
         item(view, MF_STRING, id, tr(en, ko))?;
