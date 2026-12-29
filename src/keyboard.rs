@@ -274,6 +274,7 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
             if let Some(pane) = app(|x| x.panes.get(a).and_then(|p| p.as_ref().map(|p| p.hwnd))) {
                 _ = KillTimer(Some(pane), TIMER_FILTER);
             }
+            ev_clear_inline(a);
             focus_view(a);
         }
         KeyRoute::FocusRing => {
