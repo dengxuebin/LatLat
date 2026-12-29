@@ -136,7 +136,12 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
     // Some Explorer builds deliver key messages to a nested child inside the file view rather than to
     // DirectUIHWND / SysListView32 itself. Space should still reach Quick Look while focus stays in that view.
     // The active list's inline rename Edit is deliberately excluded so Space remains part of the file name.
+    let inline_filter = filt
+        && app(|x| x.panes.get(a).and_then(|p| p.as_ref().map(|p| p.hwnd))).is_some_and(ev_inline_for_pane);
     let space_view = || {
+        if inline_filter {
+            return true;
+        }
         let Some(sv) = view_of::<IShellView>(a) else { return false };
         let svh = sv.GetWindow().unwrap_or_default();
         !svh.0.is_null()
@@ -149,7 +154,11 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
         KeyRoute::Typing => return !(addr || filt) && shell(),
         KeyRoute::Peek => {
             if !repeat {
-                open_peek(a);
+                if inline_filter {
+                    open_ev_peek(a);
+                } else {
+                    open_peek(a);
+                }
             }
         }
         KeyRoute::CyclePane(d) => {
