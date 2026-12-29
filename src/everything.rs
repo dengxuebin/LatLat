@@ -968,7 +968,8 @@ pub(crate) unsafe fn open_ev_peek(i: usize) {
         _ = MessageBeep(MB_ICONWARNING);
         return;
     };
-    if pane_of(pane) != Some(i) {
+    let owner = app(|a| a.panes.get(i).and_then(|p| p.as_ref().map(|p| p.hwnd)));
+    if owner != Some(pane) {
         _ = MessageBeep(MB_ICONWARNING);
         return;
     }
