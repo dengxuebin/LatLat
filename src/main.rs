@@ -700,7 +700,7 @@ mod tests {
     fn start_lock_name_per_exe() {
         let a = start_lock_name(r"C:\Tools\LatLat\latlat.exe");
         // case does not matter on Windows paths; the same path always gives the same name
-        assert_eq!(a, start_lock_name(r"c:\tools\GRIDS\LatLat.EXE"));
+        assert_eq!(a, start_lock_name(r"c:\tools\LatLat\LATLAT.EXE"));
         assert_eq!(a, start_lock_name(r"C:\Tools\LatLat\latlat.exe"));
         assert_ne!(a, start_lock_name(r"D:\Portable\latlat.exe"));
         // only the namespace prefix has a '\'
@@ -1223,7 +1223,7 @@ mod tests {
         for raw in ["theme=4\n", "theme=-1\n", "theme=dracula\n"] {
             assert_eq!(Session::parse(raw).theme, 0, "{raw:?}");
         }
-        assert!(!Session::default().to_ini().contains("theme="));
+        assert!(Session::default().to_ini().contains("theme=0"));
     }
 
     #[test]
@@ -1985,7 +1985,7 @@ mod tests {
             let p = pane_geo(w, 500, dpi);
             p.num.right > p.num.left
         };
-        assert!(!shown(240, 96) && shown(241, 96) && !shown(361, 144) && shown(362, 144));
+        assert!(!shown(282, 96) && shown(283, 96) && !shown(424, 144) && shown(425, 144));
     }
 
     #[test]
@@ -2862,7 +2862,7 @@ mod tests {
         assert_eq!(sys_accent_shade(&shades, true), Some(0x005A9E));
         assert_eq!(sys_accent_shade(&[], false), None);
         // none legible: the most legible one
-        assert_eq!(sys_accent_shade(&[0x808080, 0x8A8A8A], false), Some(0x808080));
+        assert_eq!(sys_accent_shade(&[0x808080, 0x8A8A8A], false), Some(0x8A8A8A));
         assert_eq!(shades_of(0x0078D7)[3], 0x0078D7);
         // high contrast, then Windows' accent, then the saved colour; turning it off brings the saved one back
         assert_eq!(accent_pick(Some(0x1AEBFF), Some(0x76B9ED), 0x8DB5E8), 0x1AEBFF);
@@ -3377,7 +3377,7 @@ mod tests {
 
     // Every source file, compiled in: the test exe runs on the Windows runner without the source tree.
     // A new module must be listed here too (ui_text_pairs_match checks this against main.rs's `mod` lines).
-    const SOURCES: [(&str, &str); 45] = [
+    const SOURCES: [(&str, &str); 46] = [
         ("main.rs", include_str!("main.rs")),
         ("autostart.rs", include_str!("autostart.rs")),
         ("clipadd.rs", include_str!("clipadd.rs")),
@@ -3395,6 +3395,7 @@ mod tests {
         ("keyboard.rs", include_str!("keyboard.rs")),
         ("keys_window.rs", include_str!("keys_window.rs")),
         ("layout_picker.rs", include_str!("layout_picker.rs")),
+        ("layout_tree.rs", include_str!("layout_tree.rs")),
         ("listing.rs", include_str!("listing.rs")),
         ("load_popup.rs", include_str!("load_popup.rs")),
         ("nav.rs", include_str!("nav.rs")),
@@ -3833,7 +3834,7 @@ mod tests { tr("in", "안") }
         for (id, k) in &bar {
             assert_eq!(k.as_deref(), want.iter().find(|w| w.0 == *id).map(|w| w.1), "toolbar button {id}");
         }
-        let pane = ["Alt+←", "Alt+→", "Alt+↑", "Ctrl+M", "Ctrl+Shift+B"];
+        let pane = ["Alt+←", "Alt+→", "Alt+↑", "F5", "Ctrl+M", "Ctrl+Shift+B"];
         for (k, (_, _, (en, ko))) in PANE_TIPS.iter().enumerate() {
             assert_eq!((tip_key(en).as_deref(), tip_key(ko).as_deref()), (Some(pane[k]), Some(pane[k])), "{en}");
         }
