@@ -307,6 +307,7 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
             WM_STAMPED => stamped_msg(),
             WM_EDITED => edited_msg(lp),
             WM_COPY_DONE => copy_done_msg(h),
+            WM_EV_DELETE_DONE => ev_delete_done(),
             WM_USAGE => usage_msg(),
             WM_SIZE_DONE => update_status(), // the selection's size is in: shown now, not at the next tick
             WM_DISK_DONE => disk_done(),

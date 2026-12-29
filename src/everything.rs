@@ -31,6 +31,22 @@ const EV_RH: i32 = 26; // row height at 96 dpi
 const TIMER_EV_QUERY: usize = 3201; // on the popup: a short pause in typing before asking
 pub(crate) const TIMER_EV_SELECT: usize = 3202; // on the main window: select the result once its folder shows
 const TIMER_EV_SAY: usize = 3203; // on the popup: the answer is read out once typing and answers settle
+pub(crate) const WM_EV_DELETE_DONE: u32 = WM_APP + 62; // a search-result delete finished on the Shell worker
+
+const EV_MENU_OPEN: usize = 1;
+const EV_MENU_SHOW: usize = 2;
+const EV_MENU_RECYCLE: usize = 3;
+const EV_MENU_PERMANENT: usize = 4;
+
+struct EvDeleteDone {
+    name: String,
+    permanent: bool,
+    aborted: bool,
+    error: Option<String>,
+}
+
+static EV_DELETE_RESULTS: Mutex<Vec<EvDeleteDone>> = Mutex::new(Vec::new());
+static EV_DELETE_PENDING: AtomicBool = AtomicBool::new(false);
 
 pub(crate) static EV_ON: AtomicBool = AtomicBool::new(false); // the toolbar button is shown
 
@@ -480,8 +496,8 @@ pub(crate) unsafe fn open_ev() {
     a11y_desc(
         edit,
         Some(tr(
-            "↑/↓ choose a result · Enter show it in its folder · Ctrl+Enter open the folder · Alt+O only under this folder · Esc close",
-            "↑/↓ 결과 고르기 · Enter 그 폴더에서 보기 · Ctrl+Enter 폴더 안으로 · Alt+O 이 폴더 아래에서만 · Esc 닫기",
+            "↑/↓ choose · click to select · double-click to open · Delete to Recycle Bin · Shift+Delete permanently · right-click for actions · Enter show in folder · Ctrl+Enter open folder · Esc close",
+            "↑/↓ 선택 · 클릭으로 강조 · 더블클릭으로 열기 · Delete 휴지통 · Shift+Delete 영구 삭제 · 오른쪽 클릭 메뉴 · Enter 폴더에서 보기 · Ctrl+Enter 폴더 열기 · Esc 닫기",
         )),
     );
     ev(|e| {
@@ -668,6 +684,30 @@ unsafe fn ev_move(d: i32) {
     }
 }
 
+// A mouse pick changes only the highlighted result; the popup stays open like Everything's own result list.
+unsafe fn ev_select_row(k: usize) {
+    ev_tip_hide();
+    let ko = KO.load(Ordering::Relaxed);
+    let (h, line) = ev(|e| {
+        if k >= e.hits.len() {
+            return (e.h, None);
+        }
+        let was = e.sel;
+        e.sel = Some(k);
+        e.top = ev_scroll(e.top, k, e.rows);
+        let line = (was != Some(k)).then(|| ev_speech(&e.hits[k], k + 1, e.hits.len(), e.total, ko));
+        let line = line.filter(|l| *l != e.said);
+        if let Some(l) = &line {
+            e.said = l.clone();
+        }
+        (e.h, line)
+    });
+    _ = InvalidateRect(Some(h), None, false);
+    if let Some(t) = line {
+        say_only(&t);
+    }
+}
+
 unsafe fn ev_toggle_scope() {
     app(|a| a.s.ev_here ^= true);
     ev(|e| e.scope_new = true); // said with the answer it brings, not alone (one live text would cover the other)
@@ -687,7 +727,7 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
         return None;
     }
     let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
-    let (ctrl, alt) = (down(VK_CONTROL), down(VK_MENU));
+    let (ctrl, alt, shift) = (down(VK_CONTROL), down(VK_MENU), down(VK_SHIFT));
     let page = ev(|e| e.rows) as i32;
     match VIRTUAL_KEY(m.wParam.0 as u16) {
         VK_ESCAPE => ev_close(true),
@@ -701,6 +741,12 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
         VK_PRIOR if !alt => ev_move(-page),
         VK_NEXT if !alt => ev_move(page),
         VK_O if alt && !ctrl => ev_toggle_scope(),
+        VK_DELETE if ev(|e| e.sel.is_some()) => {
+            // A held Delete must not queue the same file more than once.
+            if m.lParam.0 & (1 << 30) == 0 {
+                ev_delete_selected(ev(|e| e.sel), shift);
+            }
+        }
         _ => return Some(false),
     }
     Some(true)
@@ -716,6 +762,142 @@ unsafe fn ev_open(k: Option<usize>, into: bool) {
     ev_close(false);
     let (to, name) = ev_target(&hit, into);
     show_in_pane(i, to, name);
+}
+
+// Double-click: folders enter the active pane; files go through their registered Windows "open" verb.
+unsafe fn ev_activate(k: usize) {
+    let Some(hit) = ev(|e| e.hits.get(k).cloned()) else {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    };
+    if hit.folder {
+        ev_open(Some(k), true);
+        return;
+    }
+    let full = ev_full(&hit);
+    let file = HSTRING::from(full.as_str());
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC,
+        lpVerb: w!("open"),
+        lpFile: PCWSTR(file.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    if ShellExecuteExW(&mut info).is_ok() {
+        ev_close(false);
+    } else {
+        _ = MessageBeep(MB_ICONWARNING);
+        set_note(format!("{}: {full}", tr("Can't open", "열 수 없음")));
+    }
+}
+
+// Right-click menu for the currently highlighted Everything result.
+unsafe fn ev_context_menu(k: usize, at: POINT) {
+    let (h, n) = ev(|e| (e.h, e.hits.len()));
+    if h.0.is_null() || k >= n {
+        return;
+    }
+    let Ok(menu) = CreatePopupMenu() else { return };
+    _ = AppendMenuW(menu, MF_STRING, EV_MENU_OPEN, &HSTRING::from(tr("Open", "열기")));
+    _ = AppendMenuW(menu, MF_STRING, EV_MENU_SHOW, &HSTRING::from(tr("Show in containing folder", "포함된 폴더에서 보기")));
+    _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+    _ = AppendMenuW(menu, MF_STRING, EV_MENU_RECYCLE, &HSTRING::from(tr("Move to Recycle Bin", "휴지통으로 이동")));
+    _ = AppendMenuW(menu, MF_STRING, EV_MENU_PERMANENT, &HSTRING::from(tr("Delete permanently", "영구 삭제")));
+    let pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON, at.x, at.y, None, h, None).0 as usize;
+    _ = DestroyMenu(menu);
+    match pick {
+        EV_MENU_OPEN => ev_activate(k),
+        EV_MENU_SHOW => ev_open(Some(k), false),
+        EV_MENU_RECYCLE => ev_delete_selected(Some(k), false),
+        EV_MENU_PERMANENT => ev_delete_selected(Some(k), true),
+        _ => {}
+    }
+}
+
+// Deletion uses the same Windows IFileOperation engine as the rest of the app, on an STA worker thread.
+// Regular Delete is undoable and goes to the Recycle Bin; Shift+Delete requests a permanent delete.
+unsafe fn ev_delete_selected(k: Option<usize>, permanent: bool) {
+    let Some(hit) = ev(|e| k.and_then(|k| e.hits.get(k).cloned())) else {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    };
+    let full = ev_full(&hit);
+    if !is_fs(&full) {
+        _ = MessageBeep(MB_ICONWARNING);
+        set_note(tr("This result is not a file-system item", "파일 시스템 항목이 아닙니다").into());
+        return;
+    }
+    if EV_DELETE_PENDING.swap(true, Ordering::SeqCst) {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    let busy = Busy::new();
+    let main = app(|a| a.main.0 as isize);
+    let name = hit.name;
+    set_note(if permanent {
+        format!("{}: {name}", tr("Deleting permanently", "영구 삭제 중"))
+    } else {
+        format!("{}: {name}", tr("Moving to Recycle Bin", "휴지통으로 이동 중"))
+    });
+    let job = std::thread::Builder::new().name("latlat-everything-delete".into()).spawn(move || {
+        let _busy = busy;
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let result: Result<bool> = (|| unsafe {
+            let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+            let flags = if permanent {
+                FOF_WANTNUKEWARNING
+            } else {
+                FOF_ALLOWUNDO | FOF_WANTNUKEWARNING | FOFX_RECYCLEONDELETE | FOFX_ADDUNDORECORD
+            };
+            op.SetOperationFlags(flags)?;
+            let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(full.as_str()), None)?;
+            op.DeleteItem(&item, None)?;
+            op.PerformOperations()?;
+            Ok(op.GetAnyOperationsAborted().map_or(true, |b| b.as_bool()))
+        })();
+        let done = match result {
+            Ok(aborted) => EvDeleteDone { name, permanent, aborted, error: None },
+            Err(e) if e.code() == COPYENGINE_E_USER_CANCELLED || e.code() == ERROR_CANCELLED.to_hresult() => {
+                EvDeleteDone { name, permanent, aborted: true, error: None }
+            }
+            Err(e) => EvDeleteDone { name, permanent, aborted: false, error: Some(e.message().to_string()) },
+        };
+        EV_DELETE_RESULTS.lock().unwrap_or_else(|e| e.into_inner()).push(done);
+        _ = PostMessageW(Some(HWND(main as _)), WM_EV_DELETE_DONE, WPARAM(0), LPARAM(0));
+        if com {
+            CoUninitialize();
+        }
+    });
+    match job {
+        Ok(job) => keep_job(job),
+        Err(_) => {
+            EV_DELETE_PENDING.store(false, Ordering::SeqCst);
+            _ = MessageBeep(MB_ICONWARNING);
+            set_note(tr("Couldn't start the delete operation", "삭제 작업을 시작하지 못했습니다").into());
+        }
+    }
+}
+
+// Called on the main window after the Shell worker finishes; refresh the live search if it is still open.
+pub(crate) unsafe fn ev_delete_done() {
+    let done = std::mem::take(&mut *EV_DELETE_RESULTS.lock().unwrap_or_else(|e| e.into_inner()));
+    EV_DELETE_PENDING.store(false, Ordering::SeqCst);
+    for d in done {
+        if let Some(error) = d.error {
+            set_note(format!("{} {}: {error}", tr("Couldn't delete", "삭제하지 못했습니다"), d.name));
+        } else if d.aborted {
+            set_note(tr("Delete cancelled", "삭제 취소됨").into());
+        } else if d.permanent {
+            set_note(format!("{}: {}", tr("Permanently deleted", "영구 삭제됨"), d.name));
+        } else {
+            set_note(format!("{}: {}", tr("Moved to Recycle Bin", "휴지통으로 이동함"), d.name));
+        }
+    }
+    let h = ev(|e| e.h);
+    if !h.0.is_null() {
+        _ = SetTimer(Some(h), TIMER_EV_QUERY, 220, None);
+    }
 }
 
 // Pane i shows folder `to`, then (TIMER_EV_SELECT) selects `name` there once its list has it. Also folder usage's Enter.
@@ -985,18 +1167,33 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 }
             }
             WM_CAPTURECHANGED => ev(|e| e.drag = None),
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            WM_LBUTTONDOWN => {
                 let (x, y) = xy(lp);
                 match ev_hit(&geo_now(), x, y) {
                     Some(EvSpot::Scope) => ev_toggle_scope(),
                     Some(EvSpot::Head(c)) => ev_sort_by(c),
                     Some(EvSpot::Row(j)) => {
                         let k = ev(|e| e.top + j);
-                        if k < ev(|e| e.hits.len()) {
-                            ev_open(Some(k), wp.0 & MK_CONTROL.0 as usize != 0);
-                        }
+                        ev_select_row(k);
                     }
                     None => {}
+                }
+            }
+            WM_LBUTTONDBLCLK => {
+                let (x, y) = xy(lp);
+                if let Some(EvSpot::Row(j)) = ev_hit(&geo_now(), x, y) {
+                    let k = ev(|e| e.top + j);
+                    ev_activate(k);
+                }
+            }
+            WM_RBUTTONUP => {
+                let (x, y) = xy(lp);
+                if let Some(EvSpot::Row(j)) = ev_hit(&geo_now(), x, y) {
+                    let k = ev(|e| e.top + j);
+                    ev_select_row(k);
+                    let mut at = POINT { x, y };
+                    _ = ClientToScreen(h, &mut at);
+                    ev_context_menu(k, at);
                 }
             }
             WM_MOUSEWHEEL => {
