@@ -2547,6 +2547,11 @@ impl PaneDrop {
         // The list-level target receives body drops. Resolve a folder row first; otherwise a
         // blank list region (including the gaps between rows) targets the directory being viewed.
         if matches!(target, DropAt::Open) && inside(pg.view, p.x, p.y) {
+            // The Everything results surface visually replaces the Explorer list here. Do not route
+            // drops through to the obscured Shell view or its current-folder background.
+            if ev_inline_for_pane(self.hwnd) {
+                return DropAt::Refuse;
+            }
             if let Some(view) = view_of::<IShellView>(i).and_then(|v| v.GetWindow().ok()) {
                 if let Some(folder) = drop_folder_at(i, view, POINT { x: pt.x, y: pt.y }, &current_path) {
                     return DropAt::Row(folder);
