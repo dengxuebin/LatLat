@@ -135,7 +135,7 @@ pub(crate) const DARK: Palette = Palette {
     text: 0xE6E8EB,
     sub: 0x9AA0A8,
     warn: 0xFF6B6B,
-    accents: [("하늘", 0x4C6FA8), ("그레이", 0x4B4B4B), ("라벤더", 0x6A5AA8), ("세이지", 0x3E8676), ("피치", 0xA8624A), ("로즈", 0xA65A78)],
+    accents: [("하늘", 0x4C6FA8), ("그레이", 0x4B4B4B), ("라벤더", 0x6A5AA8), ("세이지", 0x3E8176), ("피치", 0xA8624A), ("로즈", 0xA65A78)],
 };
 
 
@@ -180,7 +180,7 @@ pub(crate) const NORD_DARK: Palette = Palette {
     text: 0xECEFF4,
     sub: 0xD8DEE9,
     warn: 0xBF616A,
-    accents: [("하늘", 0x88C0D0), ("그레이", 0x616E88), ("라벤더", 0xB48EAD), ("세이지", 0xA3BE8C), ("피치", 0xD08770), ("로즈", 0xBF616A)],
+    accents: [("하늘", 0x88C0D0), ("그레이", 0x616E88), ("라벤더", 0xB48EAD), ("세이지", 0xA3BE8C), ("피치", 0xD08770), ("로즈", 0xC0636A)],
 };
 
 pub(crate) const DRACULA_LIGHT: Palette = Palette {
