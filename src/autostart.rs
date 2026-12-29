@@ -179,7 +179,7 @@ mod tests {
         let exe = r"C:\Tools\LatLat\latlat.exe";
         assert_eq!(run_command(exe), r#""C:\Tools\LatLat\latlat.exe" --startup"#);
         assert!(run_owned(&run_command(exe), exe));
-        assert!(run_owned(r#"  "c:\tools\GRIDS\LatLat.EXE" --STARTUP "#, exe)); // case and stray spaces
+        assert!(run_owned(r#"  "c:\tools\LatLat\LATLAT.EXE" --STARTUP "#, exe)); // case and stray spaces
         assert!(!run_owned(r#""D:\Old\latlat.exe" --startup"#, exe)); // moved: another path
         assert!(!run_owned(r"C:\Tools\LatLat\latlat.exe --startup", exe)); // no quotes
         assert!(!run_owned(r#""C:\Tools\LatLat\latlat.exe""#, exe)); // no flag
