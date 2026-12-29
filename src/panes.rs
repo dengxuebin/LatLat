@@ -20,7 +20,7 @@ pub(crate) const PANE_TIPS: [(i32, (&str, &str), (&str, &str)); 6] = [
     (ID_OPEN_IN, ("Open in another pane", "다른 패널에서 열기"), ("Open in / copy or move to / swap with another pane  (Ctrl+M)", "다른 패널에서 열기 / 복사·이동 / 자리 바꾸기  (Ctrl+M)")),
     (ID_FAV, ("Favourite", "즐겨찾기"), ("Add to favourites (filled star: remove)  (Ctrl+Shift+B)", "즐겨찾기에 추가 (채워진 별: 빼기)  (Ctrl+Shift+B)")),
 ];
-pub(crate) const FILTER_TIP: (&str, &str) = ("Search with Everything (Ctrl+F) · icon or Alt+↓: file types", "Everything 검색 (Ctrl+F) · 아이콘 또는 Alt+↓: 파일 종류");
+pub(crate) const FILTER_TIP: (&str, &str) = ("Search this folder with Everything (Ctrl+F) · icon or Alt+↓: file types", "현재 폴더를 Everything으로 검색 (Ctrl+F) · 아이콘 또는 Alt+↓: 파일 종류");
 
 pub(crate) unsafe fn create_pane(i: usize) -> Result<Pane> {
     let (main, font) = app(|a| (a.main, a.font));
@@ -58,7 +58,7 @@ pub(crate) unsafe fn create_pane(i: usize) -> Result<Pane> {
 unsafe fn name_fields(h: HWND, i: usize) {
     let pane = format!("{} {}", tr("Pane", "패널"), i + 1);
     a11y_name(GetDlgItem(Some(h), ID_EDIT).unwrap_or_default(), Some(&format!("{pane} {}", tr("address", "주소"))));
-    a11y_name(GetDlgItem(Some(h), ID_FILTER).unwrap_or_default(), Some(&format!("{pane} {}", tr("Everything search (Ctrl+F)", "Everything 검색 (Ctrl+F)"))));
+    a11y_name(GetDlgItem(Some(h), ID_FILTER).unwrap_or_default(), Some(&format!("{pane} {}", tr("Search this folder with Everything (Ctrl+F)", "현재 폴더를 Everything으로 검색 (Ctrl+F)"))));
 }
 
 // The name a screen reader reads for a control (Dynamic Annotation); None takes it off before the window goes.
@@ -122,7 +122,7 @@ pub(crate) unsafe extern "system" fn filter_hint_proc(h: HWND, msg: u32, wp: WPA
         let font = SelectObject(dc, HGDIOBJ(SendMessageW(h, WM_GETFONT, None, None).0 as _));
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, cref(blend(pal().sub, pal().text, 0.2)));
-        let hint = if which == HINT_KEYS { tr("Find  Ctrl+F", "찾기  Ctrl+F") } else { tr("Search with Everything  Ctrl+F", "Everything 검색  Ctrl+F") };
+        let hint = if which == HINT_KEYS { tr("Find  Ctrl+F", "찾기  Ctrl+F") } else { tr("Search this folder with Everything  Ctrl+F", "현재 폴더를 Everything으로 검색  Ctrl+F") };
         let mut hint: Vec<u16> = hint.encode_utf16().collect();
         DrawTextW(dc, &mut hint, &mut rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(dc, font);
