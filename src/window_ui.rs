@@ -1240,7 +1240,7 @@ pub(crate) fn toolbar_tips() -> [(i32, &'static str, &'static str); 7] {
         (ID_TB_VIEW, tr("View", "보기"), tr("View (Alt or F10): hidden files · extensions · colours · language · help", "보기 (Alt 또는 F10): 숨김 파일 · 확장명 · 선택 색 · 언어 · 도움말")),
         (ID_TB_FAV, tr("Favourites", "즐겨찾기"), tr("Favourite folders (Ctrl+B, then 1 … 9) · Ctrl+Shift+B: add / remove this folder", "즐겨찾기 폴더 (Ctrl+B, 1 … 9) · Ctrl+Shift+B: 지금 폴더 추가 / 빼기")),
         (ID_TB_THEME, tr("Theme", "테마"), theme_tip()),
-        (ID_TB_EV, tr("Search with Everything", "Everything으로 검색"), tr("Search with Everything (Ctrl+Shift+F)", "Everything으로 검색 (Ctrl+Shift+F)")),
+        (ID_TB_EV, tr("Search with Everything", "Everything으로 검색"), tr("Search the whole PC with Everything (Ctrl+Shift+F)", "Everything으로 PC 전체 검색 (Ctrl+Shift+F)")),
     ]
 }
 
