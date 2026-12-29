@@ -338,11 +338,12 @@ pub(crate) fn pane_geo_at(w: i32, h: i32, dpi: i32, grow: i32, tabs: bool, wide:
     let y = (bar - bh) / 2;
     let r = |x: i32, wd: i32| RECT { left: x, top: y, right: x + wd.max(0), bottom: y + bh };
     let fw0 = s(150).min((w - 2 * pad - 5 * b) / 3).max(0);
-    // pane number at the far left, only while the address edit (pill minus its s(8)/s(6) insets) keeps s(32) on
-    // the unfolded bar: it shows from the same width as before folding came in
-    let open0 = w - pad - b - gap - fw0 - gap - b;
+    // Show the pane number only when the full filter pill and address field can both stay useful.
+    // Reserving the minimum pill width here prevents the number from appearing at a width where it
+    // would immediately force another toolbar button to fold away.
+    let fw_reserve = fw0.max(s(48));
     let nw = s(18);
-    let nw = if open0 - s(4) - (pad + 3 * b + s(4) + nw) >= s(8) + s(6) + s(32) { nw } else { 0 };
+    let nw = if w - 2 * pad - 6 * b - 3 * gap - 2 * s(4) - fw_reserve - nw >= s(48) { nw } else { 0 };
     let x = pad + nw;
     let fw = if fw0 >= s(48) { fw0 } else { b }; // the filter folds to its icon slot (search icon / filter badge)
     // Narrow panes fold in this order: forward, ⇄, Refresh, ★, back. Up and the filter icon remain.
