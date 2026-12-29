@@ -742,7 +742,7 @@ mod tests {
         z.extend(crc.to_le_bytes());
         z.extend((exe.len() as u32).to_le_bytes());
         z.extend((exe.len() as u32).to_le_bytes());
-        z.extend([9, 0, 0, 0]);
+        z.extend([10, 0, 0, 0]);
         z.extend(b"LatLat.exe");
         z.extend(&exe);
         let cd = z.len() as u32;
@@ -751,7 +751,7 @@ mod tests {
         z.extend(crc.to_le_bytes());
         z.extend((exe.len() as u32).to_le_bytes());
         z.extend((exe.len() as u32).to_le_bytes());
-        z.extend(9u16.to_le_bytes()); // file name length
+        z.extend(10u16.to_le_bytes()); // file name length
         z.extend(0u16.to_le_bytes()); // extra length
         z.extend(0u16.to_le_bytes()); // comment length
         z.extend(0u16.to_le_bytes()); // disk number
