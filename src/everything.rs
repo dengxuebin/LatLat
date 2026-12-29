@@ -1382,7 +1382,14 @@ mod tests {
         assert_eq!(ev_text("report", Some(r"C:\Work")).as_deref(), Some(r#""C:\Work\" report"#));
         assert_eq!(ev_text("*.pdf", Some("C:\\")).as_deref(), Some(r#""C:\" *.pdf"#));
         assert_eq!(ev_text("x", Some(r"\\nas\share\a")).as_deref(), Some(r#""\\nas\share\a\" x"#));
-        assert_eq!(ev_text("x", Some(THIS_PC)).as_deref(), Some("x")); // nothing to limit to
+        assert_eq!(ev_text("x", Some(THIS_PC)).as_deref(), Some("x")); // standalone popup: no filesystem path to limit to
+
+        // Filter and the toolbar popup have independent scope rules.
+        assert_eq!(ev_scoped_text("report", true, false, r"C:\Work").as_deref(), Some(r#""C:\Work\" report"#));
+        assert_eq!(ev_scoped_text("report", true, true, r"C:\Work").as_deref(), Some(r#""C:\Work\" report"#)); // Filter always scopes
+        assert_eq!(ev_scoped_text("report", false, false, r"C:\Work").as_deref(), Some("report")); // popup defaults to whole PC
+        assert_eq!(ev_scoped_text("report", false, true, r"C:\Work").as_deref(), Some(r#""C:\Work\" report"#)); // popup Alt+O
+        assert_eq!(ev_scoped_text("report", true, false, THIS_PC), None); // Filter must not fall back to whole PC on This PC
 
         let hit = |name: &str, dir: &str, folder| EvHit { name: name.into(), dir: dir.into(), folder, size: None, modified: None, icon: None };
         let file = hit("a.txt", r"C:\Work", false);
