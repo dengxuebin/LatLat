@@ -31,6 +31,10 @@ const EV_RH: i32 = 26; // row height at 96 dpi
 const TIMER_EV_QUERY: usize = 3201; // on the popup: a short pause in typing before asking
 pub(crate) const TIMER_EV_SELECT: usize = 3202; // on the main window: select the result once its folder shows
 const TIMER_EV_SAY: usize = 3203; // on the popup: the answer is read out once typing and answers settle
+const EV_MENU_OPEN: usize = 1;
+const EV_MENU_DELETE: usize = 2;
+const EV_MENU_PERMANENT: usize = 3;
+const EV_MENU_FOLDER: usize = 4;
 
 pub(crate) static EV_ON: AtomicBool = AtomicBool::new(false); // the toolbar button is shown
 
@@ -680,42 +684,179 @@ unsafe fn ev_sort_by(col: usize) {
     ev_send();
 }
 
-// Keys in the search box: moves in the list, Enter, Esc, Alt+O. None: not the box's key, key() goes on.
+// The edit box owns typing; clicking a result gives the popup list focus so Delete acts on the selected
+// result rather than deleting a character in the query.
 pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
-    let edit = ev(|e| e.edit);
-    if edit.0.is_null() || m.hwnd != edit {
+    let (h, edit) = ev(|e| (e.h, e.edit));
+    let in_edit = !edit.0.is_null() && m.hwnd == edit;
+    let in_list = !h.0.is_null() && m.hwnd == h;
+    if !in_edit && !in_list {
         return None;
     }
     let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
-    let (ctrl, alt) = (down(VK_CONTROL), down(VK_MENU));
+    let (ctrl, shift, alt) = (down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU));
     let page = ev(|e| e.rows) as i32;
     match VIRTUAL_KEY(m.wParam.0 as u16) {
         VK_ESCAPE => ev_close(true),
         VK_RETURN => {
-            app(|a| a.held = Some(VK_RETURN.0)); // its repeats must not open the file in the list after
+            app(|a| a.held = Some(VK_RETURN.0)); // swallow repeats after focus changes
             let k = ev(|e| e.sel);
-            ev_open(k, ctrl);
+            if ctrl { ev_show_in_folder(k); } else { ev_activate(k); }
+        }
+        VK_DELETE if in_list => ev_delete(shift),
+        VK_APPS if in_list => {
+            let mut at = POINT::default();
+            _ = GetCursorPos(&mut at);
+            ev_context_menu(h, at);
         }
         VK_UP if !alt => ev_move(-1),
         VK_DOWN if !alt => ev_move(1),
         VK_PRIOR if !alt => ev_move(-page),
         VK_NEXT if !alt => ev_move(page),
-        VK_O if alt && !ctrl => ev_toggle_scope(),
+        VK_O if alt && !ctrl && in_edit => ev_toggle_scope(),
         _ => return Some(false),
     }
     Some(true)
 }
 
-// Enter / click: the active pane shows the result's folder with the result selected (Ctrl: a folder opens).
-unsafe fn ev_open(k: Option<usize>, into: bool) {
+// A mouse double-click / Enter activates the selected result. Folders are browsed in the active pane;
+// files are handed to the Windows shell and opened with their registered default application.
+unsafe fn ev_activate(k: Option<usize>) {
+    let Some(hit) = ev(|e| k.and_then(|k| e.hits.get(k).cloned())) else {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    };
+    let i = app(|a| a.s.active);
+    let full = ev_full(&hit);
+    if hit.folder {
+        ev_close(false);
+        if !navigate(i, &full) {
+            _ = MessageBeep(MB_ICONWARNING);
+            set_note(format!("{}: {full}", tr("Can't open", "열 수 없음")));
+            focus_view(i);
+        } else {
+            focus_view(i);
+        }
+        return;
+    }
+    let file = HSTRING::from(full.as_str());
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpVerb: w!("open"),
+        lpFile: PCWSTR(file.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    if ShellExecuteExW(&mut info).is_ok() {
+        ev_close(false);
+    } else {
+        _ = MessageBeep(MB_ICONWARNING);
+        set_note(format!("{}: {full}", tr("Can't open", "열 수 없음")));
+    }
+}
+
+// Open the result's containing folder in the active pane and select the result there.
+unsafe fn ev_show_in_folder(k: Option<usize>) {
     let Some(hit) = ev(|e| k.and_then(|k| e.hits.get(k).cloned())) else {
         _ = MessageBeep(MB_ICONWARNING);
         return;
     };
     let i = app(|a| a.s.active);
     ev_close(false);
-    let (to, name) = ev_target(&hit, into);
+    let (to, name) = ev_target(&hit, false);
     show_in_pane(i, to, name);
+}
+
+// Select a row without closing the search popup.
+unsafe fn ev_select(k: usize) {
+    let (line, h) = ev(|e| {
+        if k >= e.hits.len() { return (None, e.h); }
+        e.sel = Some(k);
+        if k < e.top { e.top = k; }
+        if k >= e.top + e.rows { e.top = k + 1 - e.rows; }
+        let line = e.hits.get(k).map(|hit| ev_speech(hit, k + 1, e.hits.len(), e.total, KO.load(Ordering::Relaxed)));
+        (line, e.h)
+    });
+    _ = InvalidateRect(Some(h), None, false);
+    if let Some(line) = line {
+        ev(|e| e.said = line.clone());
+        say_only(&line);
+    }
+    if !h.0.is_null() { _ = SetFocus(Some(h)); }
+}
+
+// Delete the selected result using the Windows IFileOperation shell engine. Ordinary Delete uses
+// FOF_ALLOWUNDO, preserving the native Windows confirmation and Recycle Bin behaviour. Shift+Delete
+// shows an explicit permanent-delete confirmation, then disables the second shell confirmation only
+// because the user has already approved the irreversible operation.
+unsafe fn ev_delete(permanent: bool) {
+    let (h, hit) = ev(|e| (e.h, e.sel.and_then(|k| e.hits.get(k).cloned())));
+    let Some(hit) = hit else {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    };
+    let full = ev_full(&hit);
+    if permanent {
+        let question = HSTRING::from(format!(
+            "{}\n\n{}",
+            tr("Permanently delete this item? This cannot be undone.", "이 항목을 영구 삭제할까요? 되돌릴 수 없습니다."),
+            full
+        ));
+        let title = HSTRING::from(tr("Permanent delete", "영구 삭제"));
+        if MessageBoxW(Some(h), &question, &title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES {
+            return;
+        }
+    }
+    let result = (|| -> Result<bool> {
+        let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+        op.SetOwnerWindow(h)?;
+        let flags = if permanent { FOF_NOCONFIRMATION } else { FOF_ALLOWUNDO | FOFX_ADDUNDORECORD };
+        op.SetOperationFlags(flags)?;
+        let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(full.as_str()), None)?;
+        op.DeleteItem(&item, None)?;
+        op.PerformOperations()?;
+        Ok(op.GetAnyOperationsAborted()?.as_bool())
+    })();
+    match result {
+        Ok(false) => {
+            set_note(if permanent {
+                tr("Permanently deleted", "영구 삭제했습니다").to_string()
+            } else {
+                tr("Moved to the Recycle Bin", "휴지통으로 이동했습니다").to_string()
+            });
+            ev_send(); // ask Everything again; the popup and query stay open
+        }
+        Ok(true) => {
+            set_note(tr("Delete cancelled", "삭제를 취소했습니다").to_string());
+            ev_send();
+        }
+        Err(e) => {
+            _ = MessageBeep(MB_ICONWARNING);
+            set_note(format!("{}: {}", tr("Delete failed", "삭제 실패"), e.message()));
+        }
+    }
+}
+
+// Context menu for a result row. Commands are returned, never sent to the main window's WM_COMMAND.
+unsafe fn ev_context_menu(h: HWND, at: POINT) {
+    let Some(k) = ev(|e| e.sel) else { return };
+    let Ok(menu) = CreatePopupMenu() else { return };
+    _ = AppendMenuW(menu, MF_STRING, EV_MENU_OPEN, &HSTRING::from(tr("Open", "열기")));
+    _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+    _ = AppendMenuW(menu, MF_STRING, EV_MENU_DELETE, &HSTRING::from(tr("Delete (to Recycle Bin)", "삭제 (휴지통으로)")));
+    _ = AppendMenuW(menu, MF_STRING, EV_MENU_PERMANENT, &HSTRING::from(tr("Permanently delete…", "영구 삭제…")));
+    _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+    _ = AppendMenuW(menu, MF_STRING, EV_MENU_FOLDER, &HSTRING::from(tr("Open containing folder", "포함된 폴더 열기")));
+    let pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN, at.x, at.y, None, h, None).0 as usize;
+    _ = DestroyMenu(menu);
+    match pick {
+        EV_MENU_OPEN => ev_activate(Some(k)),
+        EV_MENU_DELETE => ev_delete(false),
+        EV_MENU_PERMANENT => ev_delete(true),
+        EV_MENU_FOLDER => ev_show_in_folder(Some(k)),
+        _ => {}
+    }
 }
 
 // Pane i shows folder `to`, then (TIMER_EV_SELECT) selects `name` there once its list has it. Also folder usage's Enter.
@@ -985,18 +1126,40 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 }
             }
             WM_CAPTURECHANGED => ev(|e| e.drag = None),
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            WM_LBUTTONDOWN => {
                 let (x, y) = xy(lp);
                 match ev_hit(&geo_now(), x, y) {
                     Some(EvSpot::Scope) => ev_toggle_scope(),
                     Some(EvSpot::Head(c)) => ev_sort_by(c),
                     Some(EvSpot::Row(j)) => {
                         let k = ev(|e| e.top + j);
-                        if k < ev(|e| e.hits.len()) {
-                            ev_open(Some(k), wp.0 & MK_CONTROL.0 as usize != 0);
-                        }
+                        ev_select(k);
                     }
                     None => {}
+                }
+            }
+            WM_LBUTTONDBLCLK => {
+                let (x, y) = xy(lp);
+                if let Some(EvSpot::Row(j)) = ev_hit(&geo_now(), x, y) {
+                    let k = ev(|e| e.top + j);
+                    ev_activate(Some(k));
+                }
+            }
+            WM_RBUTTONDOWN => {
+                let (x, y) = xy(lp);
+                if let Some(EvSpot::Row(j)) = ev_hit(&geo_now(), x, y) {
+                    let k = ev(|e| e.top + j);
+                    ev_select(k);
+                }
+            }
+            WM_RBUTTONUP => {
+                let (x, y) = xy(lp);
+                if let Some(EvSpot::Row(j)) = ev_hit(&geo_now(), x, y) {
+                    let k = ev(|e| e.top + j);
+                    ev_select(k);
+                    let mut at = POINT { x, y };
+                    _ = ClientToScreen(h, &mut at);
+                    ev_context_menu(h, at);
                 }
             }
             WM_MOUSEWHEEL => {
