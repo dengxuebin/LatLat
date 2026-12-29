@@ -495,6 +495,12 @@ pub(crate) unsafe fn open_ev_from_filter(i: usize) {
         ev_clear_inline(i);
         return;
     }
+    let current = app(|a| a.s.paths[i].clone());
+    if !is_fs(&current) {
+        ev_clear_inline(i);
+        set_note(tr("Filter search needs a folder with a file-system path", "필터 검색은 파일 시스템 경로가 있는 폴더에서만 됩니다").into());
+        return;
+    }
     if ev_window().is_none() {
         let h = ev(|e| (e.inline && e.pane == pane).then_some(e.h));
         if let Some(h) = h {
@@ -508,14 +514,13 @@ pub(crate) unsafe fn open_ev_from_filter(i: usize) {
             _ = InvalidateRect(Some(h), None, false);
         } else {
             _ = MessageBeep(MB_ICONWARNING);
-            set_note(tr("Everything is not running · start it to search the whole PC", "Everything이 실행 중이 아님 · 실행하면 PC 전체에서 찾을 수 있음").into());
+            set_note(tr("Everything is not running · start it to search this folder", "Everything이 실행 중이 아님 · 실행하면 이 폴더에서 찾을 수 있음").into());
         }
         return;
     }
     set_active(i);
     let (old, was_inline, old_pane) = ev(|e| (e.h, e.inline, e.pane));
     if !old.0.is_null() && was_inline && old_pane == pane {
-        ev(|e| e.last = raw);
         ev_send();
         return;
     }
@@ -560,7 +565,7 @@ pub(crate) unsafe fn open_ev_from_filter(i: usize) {
         (e.rows, e.w, e.wheel) = (rows, w, 0);
         (e.said, e.scope_new) = (String::new(), false);
         (e.tip, e.tip_row, e.drag) = (tip, None, None);
-        (e.waiting, e.failed, e.last) = (false, false, raw.clone());
+        (e.waiting, e.failed, e.query) = (false, false, raw.clone());
     });
     _ = SetWindowSubclass(edit, Some(ev_filter_wheel_proc), EV_FILTER_SUBCLASS, 0);
     _ = SetWindowPos(list, Some(HWND_TOP), view.left, view.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
