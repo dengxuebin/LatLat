@@ -618,6 +618,8 @@ mod tests {
         main.push(ID_BIN as usize);
         main.extend((0..MAX_CLOUD).map(|k| ID_CLOUD as usize + k));
         main.extend(VIEW_TOP.iter().chain(&VIEW_END).map(|v| v.0));
+        main.extend(VIEW_THEME_SETTINGS.iter().map(|v| v.0).filter(|&id| id != ID_TB_THEME as usize));
+        main.extend(VIEW_THEME_PRESETS.iter().map(|v| v.0));
         main.push(ID_LANG);
         main.extend((0..LIGHT.accents.len()).map(|k| ID_ACCENT + k));
         main.extend([ID_ACCENT_PICK, ID_ACCENT_SYS]);
@@ -3231,7 +3233,7 @@ mod tests {
         let mut names: Vec<(&str, &str)> = VIEW_TOP.iter().chain(&VIEW_END).chain(&VIEW_BUTTONS).filter(|v| !skip.contains(&v.0)).map(|v| (v.1, v.2)).collect();
         names.push(("Selection colour", "선택 색"));
         let name = |s: &'static str| s.split('\t').next().unwrap();
-        let missing: Vec<String> = names
+        let mut missing: Vec<String> = names
             .iter()
             .flat_map(|&(en, ko)| {
                 let en = format!("View > {}", name(en));
@@ -3241,6 +3243,16 @@ mod tests {
             .filter(|(doc, want, _)| !doc.contains(want.as_str()))
             .map(|(_, want, file)| format!("{file}: {want:?}"))
             .collect();
+        for (en, ko) in VIEW_THEME_SETTINGS.iter().chain(&VIEW_THEME_PRESETS).map(|v| (v.1, v.2)) {
+            for (doc, want, file) in [
+                (md, format!("View > Colour theme > {}", name(en)), "README.md"),
+                (md_ko, format!("보기 > 색상 테마 > {}", name(ko)), "README.ko.md"),
+            ] {
+                if !doc.contains(want.as_str()) {
+                    missing.push(format!("{file}: {want:?}"));
+                }
+            }
+        }
         assert!(missing.is_empty(), "view menu items the READMEs don't name as on the menu:\n{}", missing.join("\n"));
     }
 
