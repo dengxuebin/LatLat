@@ -419,6 +419,20 @@ unsafe fn open_peek_window(i: usize, direct: Option<(String, String)>) {
 }
 
 // Asks the worker for the pane's focused item at the picture area's size. plain: skip the preview handler.
+/// Replaces the item shown by a direct Everything-result preview (used for ←/→ within its result set).
+pub(crate) unsafe fn show_peek_path(path: String, name: String) {
+    let h = app(|a| {
+        a.peek_name = name.clone();
+        a.peek
+    });
+    if h.0.is_null() {
+        return;
+    }
+    view(|v| v.direct = true);
+    a11y_name(h, Some(&peek_speech(&name, &[], false, KO.load(Ordering::Relaxed))));
+    ask(Some(PeekReq { path, w: 0, h: 0, hwnd: 0, plain: false, fetch: false }));
+}
+
 pub(crate) unsafe fn load_peek(plain: bool) {
     let Some(fv) = view_of::<IFolderView2>(app(|a| a.peek_pane)) else { return };
     show_item(fv.GetItem::<IShellItem>(fv.GetFocusedItem().unwrap_or(-1)).ok(), plain);
@@ -482,6 +496,13 @@ unsafe fn ask(req: Option<PeekReq>) {
 // Next / previous in the view's own order. Only a real neighbour (S_OK, in range) that got selected moves it.
 pub(crate) unsafe fn step_peek(prev: bool) {
     close_rename();
+    if view(|v| v.direct) {
+        if !ev_peek_step(prev) {
+            _ = MessageBeep(MB_ICONWARNING);
+        }
+        refocus();
+        return;
+    }
     let Some(fv) = view_of::<IFolderView2>(app(|a| a.peek_pane)) else { return };
     let cur = fv.GetFocusedItem().unwrap_or(-1);
     let mut next = -1;
@@ -530,8 +551,13 @@ unsafe fn refocus() {
 
 pub(crate) unsafe fn close_peek(h: HWND) {
     let i = app(|a| a.peek_pane);
+    let direct = view(|v| v.direct);
     _ = DestroyWindow(h);
-    focus_view(i);
+    if direct {
+        ev_focus_filter(i);
+    } else {
+        focus_view(i);
+    }
 }
 
 // ---------- Del and F2 on the file shown ----------
@@ -584,6 +610,10 @@ fn shown_path() -> Option<String> {
 
 // Del: to the Recycle Bin (Shift+Del: for good), then the next file in the pane, or the previous, or closed.
 unsafe fn delete_peek(h: HWND, permanent: bool) {
+    if view(|v| v.direct) {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    }
     close_rename();
     let i = app(|a| a.peek_pane);
     let (Some(path), Some(fv), Some(sv)) = (shown_path(), view_of::<IFolderView2>(i), view_of::<IShellView>(i)) else {
@@ -653,6 +683,10 @@ fn rename_rects(title: RECT, fh: i32, dpi: i32) -> (RECT, RECT) {
 }
 
 unsafe fn start_rename(h: HWND) {
+    if view(|v| v.direct) {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    }
     if view(|v| v.rename.is_some()) {
         return;
     }
@@ -1949,7 +1983,7 @@ pub(crate) extern "system" fn peek_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 view(|v| (v.rename, v.drag, v.zoom, v.zwant, v.zsent, v.busy, v.settle) = (None, None, 0, None, None, false, 0));
                 unload_handler();
                 want_peek(None);
-                view(|v| (v.layout, v.y, v.x, v.said) = (None, 0, 0, None));
+                view(|v| (v.layout, v.y, v.x, v.said, v.direct) = (None, 0, 0, None, false));
                 app(|a| a.peek = HWND::default());
                 a11y_clear(h);
             }
