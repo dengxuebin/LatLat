@@ -533,7 +533,6 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 let check = |id: usize, on: bool| CheckMenuItem(menu, id as u32, (MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED }).0);
                 check(ID_TREE, tree);
                 check(ID_TREE_QUICK, app(|a| a.s.tree_quick));
-                check(ID_FOLLOW, follow);
                 check(ID_HIDDEN, hidden());
                 check(ID_EXT, extensions());
                 check(ID_DBLUP, dblup);
@@ -559,10 +558,15 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 }
                 let sub = HMENU(wp.0 as _);
                 let n = GetMenuItemCount(Some(sub));
-                if n == 4 && GetMenuItemID(sub, 0) == ID_THEME_CLASSIC as u32 {
-                    let current = app(|a| a.s.theme) as usize;
-                    for (k, id) in [ID_THEME_CLASSIC, ID_THEME_ONE, ID_THEME_NORD, ID_THEME_DRACULA].into_iter().enumerate() {
-                        _ = CheckMenuItem(sub, id as u32, (MF_BYCOMMAND | if current == k { MF_CHECKED } else { MF_UNCHECKED }).0);
+                if n == 7 && GetMenuItemID(sub, 0) == ID_TB_THEME as u32 {
+                    let (current, dark, follows) = app(|a| (a.s.theme as usize, a.s.dark, a.s.follow));
+                    let check_sub = |id: usize, on: bool| {
+                        CheckMenuItem(sub, id as u32, (MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED }).0)
+                    };
+                    check_sub(ID_TB_THEME, dark);
+                    check_sub(ID_FOLLOW, follows);
+                    for (k, (id, _, _)) in VIEW_THEME_PRESETS.iter().enumerate() {
+                        check_sub(*id, current == k);
                     }
                 }
                 if n > 0 && GetMenuItemID(sub, 0) == ID_ACCENT_SYS as u32 && GetMenuItemID(sub, n - 1) == ID_ACCENT_PICK as u32 {
@@ -2038,43 +2042,37 @@ pub(crate) unsafe fn set_language(ko: bool) {
     apply_theme();
 }
 
-// The view menu's plain items, in menu order: (command, English, Korean). VIEW_TOP comes before the
-// Selection colour submenu, VIEW_END after the language item. The README test (view_menu_names_in_readmes)
-// and the WM_COMMAND collision test read these, so a new item is checked against both READMEs.
-pub(crate) const VIEW_TOP: [(usize, &str, &str); 17] = [
-    (ID_TREE, "Folder tree\tCtrl+Shift+E", "폴더 트리\tCtrl+Shift+E"),
-    (ID_TREE_QUICK, "Show Explorer Quick access in the folder tree", "폴더 트리에 탐색기 빠른 액세스 표시"),
+// The Alt / F10 menu contains only the entries explicitly kept in the compact View menu.
+// The two appearance switches live inside Colour theme, not at the root level.
+pub(crate) const VIEW_TOP: [(usize, &str, &str); 11] = [
+    (ID_TREE, "Folder tree\\tCtrl+Shift+E", "폴더 트리\\tCtrl+Shift+E"),
     (ID_TABS, "Tabs in panes", "패널 탭"),
-    (ID_HIDDEN, "Show hidden files\tCtrl+H", "숨김 파일 표시\tCtrl+H"),
-    (ID_GATHER, "Open folders from Explorer windows\tCtrl+Shift+O", "탐색기 창의 폴더 가져오기\tCtrl+Shift+O"),
+    (ID_HIDDEN, "Show hidden files\\tCtrl+H", "숨김 파일 표시\\tCtrl+H"),
     (ID_EXT, "Show file name extensions", "파일 확장명 표시"),
     (ID_DBLUP, "Double-click empty space: parent folder", "빈 곳 더블클릭: 위 폴더로"),
-    (ID_HOTKEY, "Bring LatLat to front from anywhere\tWin+Alt+E", "어디서나 LatLat 불러오기\tWin+Alt+E"),
+    (ID_HOTKEY, "Bring LatLat to front from anywhere\\tWin+Alt+E", "어디서나 LatLat 불러오기\\tWin+Alt+E"),
     (ID_BRING_HERE, "Bring LatLat to the desktop I'm using", "LatLat를 지금 쓰는 데스크톱으로 불러오기"),
     (ID_TO_MOUSE, "Win+Alt+E brings LatLat to the monitor with the mouse", "Win+Alt+E로 부르면 마우스가 있는 모니터로"),
-    (ID_AUTOSTART, "Start with Windows (minimized)", "Windows 시작 시 실행 (최소화)"),
-    (ID_TRAY, "Minimize to the notification area", "최소화하면 알림 영역으로"),
-    (ID_DLGJUMP, "Jump to LatLat folders from file dialogs\tCtrl+Alt+G", "파일 대화 상자에서 LatLat 폴더로 이동\tCtrl+Alt+G"),
-    (ID_CTXMENU, "Add \"Open in LatLat\" to Explorer's right-click menu", "탐색기 오른쪽 클릭 메뉴에 \"LatLat에서 열기\" 추가"),
+    (ID_CTXMENU, "Add \\"Open in LatLat\\" to Explorer's right-click menu", "탐색기 오른쪽 클릭 메뉴에 \\"LatLat에서 열기\\" 추가"),
     (ID_DEFOPEN, "Open folders in LatLat instead of Explorer", "폴더를 탐색기 대신 LatLat로 열기"),
-    (ID_FOLLOW, "Follow Windows light/dark", "Windows 라이트·다크 따르기"),
     (ID_THEME_MENU, "Colour theme", "색상 테마"),
 ];
-// Toolbar buttons also on the view menu, so the keyboard (Alt / F10) reaches them: the buttons' own commands.
-// Change layout comes first, the theme just above Follow Windows light/dark.
-pub(crate) const VIEW_BUTTONS: [(usize, &str, &str); 2] = [
+pub(crate) const VIEW_BUTTONS: [(usize, &str, &str); 1] = [
     (ID_TB_LAYOUT as usize, "Change layout…", "레이아웃 바꾸기…"),
-    (ID_TB_THEME as usize, "Light / dark theme", "라이트/다크 테마"),
 ];
-pub(crate) const VIEW_END: [(usize, &str, &str); 8] = [
-    (ID_TOUR, "Getting started tour", "처음 사용 안내"),
-    (ID_KEY_TIPS, "Show shortcut tips on the status line", "상태줄에 단축키 팁 표시"),
-    (ID_CTRL_HINTS, "Hold Ctrl to show shortcut hints", "Ctrl을 길게 눌러 단축키 보기"),
-    (ID_KEYS, "Keyboard shortcuts\tCtrl+/", "단축키\tCtrl+/"),
-    (ID_HELP, "Help (online)\tF1", "도움말 (온라인)\tF1"),
-    (ID_UPDATES, "Check for updates", "업데이트 확인"),
+pub(crate) const VIEW_THEME_SETTINGS: [(usize, &str, &str); 2] = [
+    (ID_TB_THEME as usize, "Light / dark theme", "라이트/다크 테마"),
+    (ID_FOLLOW, "Follow Windows light/dark", "Windows 라이트·다크 따르기"),
+];
+pub(crate) const VIEW_THEME_PRESETS: [(usize, &str, &str); 4] = [
+    (ID_THEME_CLASSIC, "Classic", "기본"),
+    (ID_THEME_ONE, "One Dark / One Light", "One Dark / One Light"),
+    (ID_THEME_NORD, "Nord", "Nord"),
+    (ID_THEME_DRACULA, "Dracula", "Dracula"),
+];
+pub(crate) const VIEW_END: [(usize, &str, &str); 2] = [
+    (ID_KEYS, "Keyboard shortcuts\\tCtrl+/", "단축키\\tCtrl+/"),
     (ID_ABOUT, "About LatLat", "LatLat 정보"),
-    (ID_STAR, "★ Star LatLat on GitHub", "★ GitHub에 별 주기"),
 ];
 
 // The selection colour submenu opening: each preset's chip in the theme's shade (the colours its ticks compare),
@@ -2100,22 +2098,18 @@ unsafe fn accent_chips(sub: HMENU, dark: bool) {
 pub(crate) unsafe fn make_menus() -> Result<HMENU> {
     let view = CreatePopupMenu()?;
     let item = |menu: HMENU, flags: MENU_ITEM_FLAGS, id: usize, text: &str| AppendMenuW(menu, flags, id, &HSTRING::from(text));
-    let [layout, theme] = VIEW_BUTTONS;
+    let [layout] = VIEW_BUTTONS;
     item(view, MF_STRING, layout.0, tr(layout.1, layout.2))?;
     AppendMenuW(view, MF_SEPARATOR, 0, PCWSTR::null())?;
     let themes = CreatePopupMenu()?;
-    for (id, en, ko) in [
-        (ID_THEME_CLASSIC, "Classic", "기본"),
-        (ID_THEME_ONE, "One Dark / One Light", "One Dark / One Light"),
-        (ID_THEME_NORD, "Nord", "Nord"),
-        (ID_THEME_DRACULA, "Dracula", "Dracula"),
-    ] {
+    for (id, en, ko) in VIEW_THEME_SETTINGS {
+        item(themes, MF_STRING, id, tr(en, ko))?;
+    }
+    AppendMenuW(themes, MF_SEPARATOR, 0, PCWSTR::null())?;
+    for (id, en, ko) in VIEW_THEME_PRESETS {
         item(themes, MF_STRING, id, tr(en, ko))?;
     }
     for (id, en, ko) in VIEW_TOP {
-        if id == ID_FOLLOW {
-            item(view, MF_STRING, theme.0, tr(theme.1, theme.2))?;
-        }
         if id == ID_THEME_MENU {
             AppendMenuW(view, MF_POPUP, themes.0 as usize, &HSTRING::from(tr(en, ko)))?;
         } else {
