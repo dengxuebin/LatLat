@@ -928,7 +928,7 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
         VK_PRIOR if !alt => ev_move(-page),
         VK_NEXT if !alt => ev_move(page),
         VK_O if alt && !ctrl => ev_toggle_scope(),
-        _ => return Some(false),
+        _ => return if inline { None } else { Some(false) },
     }
     Some(true)
 }
