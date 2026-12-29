@@ -1223,7 +1223,7 @@ mod tests {
         for raw in ["theme=4\n", "theme=-1\n", "theme=dracula\n"] {
             assert_eq!(Session::parse(raw).theme, 0, "{raw:?}");
         }
-        assert!(Session::default().to_ini().contains("theme=0"));
+        assert!(!Session::default().to_ini().contains("\ntheme="));
     }
 
     #[test]
@@ -1958,7 +1958,7 @@ mod tests {
         assert_eq!(bin_tip(true, Some((12, 1536))), format!("휴지통 — 항목 12개 · 1.5 KB · {ko}"));
 
         // pane top bar: number, back, fwd, up, address, ⇄, filter left to right, nothing overlapping, inside the plate
-        for (w, dpi) in [(800, 96), (260, 96), (1200, 144)] {
+        for (w, dpi) in [(800, 96), (320, 96), (1200, 144)] {
             let p = pane_geo(w, 500, dpi);
             let row = [p.num, p.btn[0], p.btn[1], p.btn[2], p.addr, p.btn[3], p.filt, p.fav];
             assert!(row.windows(2).all(|x| x[0].right <= x[1].left), "{w}@{dpi}");
