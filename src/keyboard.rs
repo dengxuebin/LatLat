@@ -266,13 +266,14 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
         KeyRoute::Help => open_help(),
         KeyRoute::AddrGo => go_edit(a),
         KeyRoute::FilterApply => {
-            apply_filter(a);
-            focus_view(a);
+            open_ev_from_filter(a);
         }
         KeyRoute::AddrCancel => addr_reset(a, m.hwnd),
         KeyRoute::FilterClear => {
             _ = SetWindowTextW(m.hwnd, w!(""));
-            apply_filter(a);
+            if let Some(pane) = app(|x| x.panes.get(a).and_then(|p| p.as_ref().map(|p| p.hwnd))) {
+                _ = KillTimer(Some(pane), TIMER_FILTER);
+            }
             focus_view(a);
         }
         KeyRoute::FocusRing => {
