@@ -118,16 +118,6 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
         (svh == m.hwnd || IsChild(svh, m.hwnd).as_bool()) && sv.TranslateAccelerator(m) == S_OK
     };
     let list = || view_of::<IShellView>(a).and_then(|v| v.GetWindow().ok()).is_some_and(|v| in_view_list(v, m.hwnd));
-    // Some Explorer builds deliver key messages to a nested child inside the file view rather than to
-    // DirectUIHWND / SysListView32 itself. Space should still reach Quick Look while focus stays in that view.
-    // The active list's inline rename Edit is deliberately excluded so Space remains part of the file name.
-    let space_view = || {
-        let Some(sv) = view_of::<IShellView>(a) else { return false };
-        let svh = sv.GetWindow().unwrap_or_default();
-        !svh.0.is_null()
-            && (svh == m.hwnd || IsChild(svh, m.hwnd).as_bool())
-            && !renaming()
-    };
     // Explorer's type-to-find takes a space inside a name: a Space soon after typing stays the list's
     let vk = VIRTUAL_KEY(m.wParam.0 as u16);
     let repeat = m.lParam.0 & (1 << 30) != 0; // a held key's auto-repeat: still acts, but isn't read out
@@ -142,6 +132,16 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
         let n = GetClassNameW(m.hwnd, &mut c) as usize;
         String::from_utf16_lossy(&c[..n]).eq_ignore_ascii_case("Edit")
             && view_of::<IShellView>(a).and_then(|v| v.GetWindow().ok()).is_some_and(|v| !v.0.is_null() && IsChild(v, m.hwnd).as_bool())
+    };
+    // Some Explorer builds deliver key messages to a nested child inside the file view rather than to
+    // DirectUIHWND / SysListView32 itself. Space should still reach Quick Look while focus stays in that view.
+    // The active list's inline rename Edit is deliberately excluded so Space remains part of the file name.
+    let space_view = || {
+        let Some(sv) = view_of::<IShellView>(a) else { return false };
+        let svh = sv.GetWindow().unwrap_or_default();
+        !svh.0.is_null()
+            && (svh == m.hwnd || IsChild(svh, m.hwnd).as_bool())
+            && !renaming()
     };
     let ctx = KeyCtx { addr, filt, tabs: tabs_on(), panes: app(|x| x.s.panes()), typed_ago, list: &list, space_view: &space_view, in_main: &in_main, renaming: &renaming };
     // key_route picks where the key goes; the arms here do it (and say whether it was used)
