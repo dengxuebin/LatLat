@@ -485,8 +485,8 @@ pub(crate) unsafe fn open_ev() {
     a11y_desc(
         edit,
         Some(tr(
-            "↑/↓ choose a result · Enter show it in its folder · Ctrl+Enter open the folder · Alt+O only under this folder · Esc close",
-            "↑/↓ 결과 고르기 · Enter 그 폴더에서 보기 · Ctrl+Enter 폴더 안으로 · Alt+O 이 폴더 아래에서만 · Esc 닫기",
+            "↑/↓ choose a result · Enter open it · Ctrl+Enter show in containing folder · click to select · double-click to open · Delete to Recycle Bin · Shift+Delete permanently deletes · Esc close",
+            "↑/↓ 결과 고르기 · Enter 열기 · Ctrl+Enter 포함된 폴더 보기 · 클릭으로 선택 · 더블클릭으로 열기 · Delete 휴지통으로 · Shift+Delete 영구 삭제 · Esc 닫기",
         )),
     );
     ev(|e| {
