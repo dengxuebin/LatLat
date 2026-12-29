@@ -378,8 +378,11 @@ pub(crate) fn ev_geo_inline(_fh: i32, dpi: i32, n: usize, w: i32, h: i32, cols: 
     let line = RECT { left: pad, top: pad, right: w - pad, bottom: pad + s(30) };
     let mid = (line.top + line.bottom) / 2;
     let check = RECT { left: line.left + s(8), top: mid - s(8), right: line.left + s(24), bottom: mid + s(8) };
-    let scope = RECT { right: line.left + s(270), ..line };
-    let count = RECT { left: scope.right, right: line.right - s(8), ..line };
+    // Keep the scope label and count inside a narrow pane too; the count gets the rightmost space.
+    let scope_end = (line.left + s(270)).min(line.right - s(68)).max(check.right + s(8)).min(line.right);
+    let scope = RECT { right: scope_end, ..line };
+    let count_right = (line.right - s(8)).max(line.left);
+    let count = RECT { left: scope.right.min(count_right), right: count_right, ..line };
     let ht = line.bottom + s(4);
     let (x0, xr) = (pad, w - pad - s(6));
     let span = (xr - x0).max(1);
