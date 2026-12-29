@@ -707,7 +707,7 @@ mod tests {
         let json = |tag: &str, pre: &str, names: &[&str]| {
             let assets: Vec<String> = names
                 .iter()
-                .map(|n| format!(r#"{{"name": "{n}", "size": 1, "browser_download_url": "https:\/\/github.com\/efww\/grids\/releases\/download\/{tag}\/{n}"}}"#))
+                .map(|n| format!(r#"{{"name": "{n}", "size": 1, "browser_download_url": "https:\/\/github.com\/dengxuebin\/LatLat\/releases\/download\/{tag}\/{n}"}}"#))
                 .collect();
             format!(r#"{{"html_url": "x", "tag_name": "{tag}", "draft": false, "prerelease": {pre}, "assets": [{}]}}"#, assets.join(", "))
         };
@@ -751,8 +751,13 @@ mod tests {
         z.extend(crc.to_le_bytes());
         z.extend((exe.len() as u32).to_le_bytes());
         z.extend((exe.len() as u32).to_le_bytes());
-        z.extend([9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // name length, then extra, comment, disk, attributes
-        z.extend(0u32.to_le_bytes());
+        z.extend(9u16.to_le_bytes()); // file name length
+        z.extend(0u16.to_le_bytes()); // extra length
+        z.extend(0u16.to_le_bytes()); // comment length
+        z.extend(0u16.to_le_bytes()); // disk number
+        z.extend(0u16.to_le_bytes()); // internal attributes
+        z.extend(0u32.to_le_bytes()); // external attributes
+        z.extend(0u32.to_le_bytes()); // local file header offset
         z.extend(b"LatLat.exe");
         let cd_len = z.len() as u32 - cd;
         z.extend(0x0605_4b50u32.to_le_bytes());
