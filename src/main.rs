@@ -5765,11 +5765,20 @@ mod tests { tr("in", "안") }
         (vk, ctrl, shift, alt)
     }
 
-    // key_route for a keycap with the focus in `at`: "" the file list, "addr" the address bar, "filter" the filter.
+    // key_route for a keycap with focus in `at`: "" the file list, "view" another child in the Shell view,
+    // "addr" the address bar, "filter" the filter, "rename" the inline file-name editor.
     fn route_with(at: &str, cap: &str, tabs: bool, panes: usize, typed_ago: Option<Duration>) -> KeyRoute {
         let (vk, ctrl, shift, alt) = cap_key(cap);
-        let (list, in_main, renaming) = (|| at.is_empty(), || true, || at == "rename");
-        key_route(vk, ctrl, shift, alt, &KeyCtx { addr: at == "addr", filt: at == "filter", tabs, panes, typed_ago, list: &list, in_main: &in_main, renaming: &renaming })
+        let (list, space_view, in_main, renaming) = (
+            || at.is_empty(),
+            || at.is_empty() || at == "view",
+            || true,
+            || at == "rename",
+        );
+        key_route(vk, ctrl, shift, alt, &KeyCtx {
+            addr: at == "addr", filt: at == "filter", tabs, panes, typed_ago,
+            list: &list, space_view: &space_view, in_main: &in_main, renaming: &renaming,
+        })
     }
 
     fn route(at: &str, cap: &str) -> KeyRoute {
@@ -5845,6 +5854,8 @@ mod tests { tr("in", "안") }
         assert_eq!((l("Num/"), l("Shift+Num/"), route("addr", "Num/"), l("Ctrl+Num/")), (RestoreSel, RestoreSel, BoxKey, Shell));
         assert_eq!(route_with("", "Space", true, 9, Some(Duration::from_millis(300))), Shell);
         assert_eq!(l("Space"), Peek);
+        assert_eq!(route("view", "Space"), Peek); // nested Explorer view child still opens Quick Look
+        assert_eq!(route("rename", "Space"), Shell); // Space remains part of an inline file name
         assert_eq!((l("Ctrl+Shift+S"), l("Ctrl+F4"), l("Shift+Num+"), l("Num\u{2212}")), (Save, FocusAddr, Match(false), Match(true)));
         assert_eq!((l("Alt+1"), l("Alt+9"), l("Ctrl+Shift+Tab"), l("Ctrl+Shift+PgUp")), (NthTab(1), NthTab(9), CyclePane(-1), MoveTab(-1)));
         // Ctrl+E: the list's own (editor); the tree keeps Ctrl+Shift+E, the boxes keep their Ctrl+E
@@ -5929,7 +5940,7 @@ mod tests { tr("in", "안") }
             calls.set(calls.get() + 1);
             true
         };
-        let ctx = KeyCtx { addr: false, filt: false, tabs: true, panes: 9, typed_ago: None, list: &ask, in_main: &ask, renaming: &ask };
+        let ctx = KeyCtx { addr: false, filt: false, tabs: true, panes: 9, typed_ago: None, list: &ask, space_view: &ask, in_main: &ask, renaming: &ask };
         for k in ["Ctrl+Tab", "Ctrl+T", "Alt+←", "Ctrl+L", "Ctrl+Shift+F", "F5", "Ctrl+1", "F1"] {
             let (vk, ctrl, shift, alt) = cap_key(k);
             key_route(vk, ctrl, shift, alt, &ctx);
