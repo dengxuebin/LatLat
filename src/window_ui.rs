@@ -528,11 +528,10 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 _ => {}
             },
             WM_INITMENUPOPUP => {
-                let (menu, dblup, tree, accent, hot, follow, jump, dark) =
-                    app(|a| (a.view_menu, a.s.dblup, a.s.tree, a.s.accent_saved(), a.hot_on, a.s.follow, a.s.dlgjump, a.s.dark));
+                let (menu, dblup, tree, accent, hot, jump, dark) =
+                    app(|a| (a.view_menu, a.s.dblup, a.s.tree, a.s.accent_saved(), a.hot_on, a.s.dlgjump, a.s.dark));
                 let check = |id: usize, on: bool| CheckMenuItem(menu, id as u32, (MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED }).0);
                 check(ID_TREE, tree);
-                check(ID_TREE_QUICK, app(|a| a.s.tree_quick));
                 check(ID_HIDDEN, hidden());
                 check(ID_EXT, extensions());
                 check(ID_DBLUP, dblup);
@@ -540,29 +539,15 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 check(ID_HOTKEY, hot);
                 check(ID_BRING_HERE, app(|a| a.s.bring_here));
                 check(ID_TO_MOUSE, app(|a| a.s.to_mouse));
-                check(ID_AUTOSTART, autostart_on()); // the Run value and Task Manager's switch, not a setting
-                check(ID_TRAY, app(|a| a.tray_on)); // the icon really there, as Win+Alt+E above
-                check(ID_DLGJUMP, jump);
                 check(ID_CTXMENU, ctx_menu_on()); // read from the registry, not a setting
                 check(ID_DEFOPEN, default_open_on()); // the same
-                check(ID_UPDATES, app(|a| a.s.updates));
-                check(ID_KEY_TIPS, app(|a| a.s.key_tips));
-                check(ID_CTRL_HINTS, app(|a| a.s.ctrl_hints));
-                check(ID_LANG, KO.load(Ordering::Relaxed));
-                check(ID_STAR, starred());
-                // following Windows: only that item ticked (a preset of the same colour unticked too)
-                let sys = app(|a| a.s.accent_sys);
-                check(ID_ACCENT_SYS, sys);
-                for (k, (_, c)) in theme_pal(dark).accents.iter().enumerate() {
-                    check(ID_ACCENT + k, !sys && *c == accent);
-                }
                 let sub = HMENU(wp.0 as _);
                 let n = GetMenuItemCount(Some(sub));
+                let check_sub = |id: usize, on: bool| {
+                    CheckMenuItem(sub, id as u32, (MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED }).0)
+                };
                 if n == 7 && GetMenuItemID(sub, 0) == ID_TB_THEME as u32 {
                     let (current, dark, follows) = app(|a| (a.s.theme as usize, a.s.dark, a.s.follow));
-                    let check_sub = |id: usize, on: bool| {
-                        CheckMenuItem(sub, id as u32, (MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED }).0)
-                    };
                     check_sub(ID_TB_THEME, dark);
                     check_sub(ID_FOLLOW, follows);
                     for (k, (id, _, _)) in VIEW_THEME_PRESETS.iter().enumerate() {
@@ -570,6 +555,12 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                     }
                 }
                 if n > 0 && GetMenuItemID(sub, 0) == ID_ACCENT_SYS as u32 && GetMenuItemID(sub, n - 1) == ID_ACCENT_PICK as u32 {
+                    // Only the current accent is checked; Windows' accent is kept checked while it is followed.
+                    let sys = app(|a| a.s.accent_sys);
+                    check_sub(ID_ACCENT_SYS, sys);
+                    for (k, (_, c)) in theme_pal(dark).accents.iter().enumerate() {
+                        check_sub(ID_ACCENT + k, !sys && *c == accent);
+                    }
                     accent_chips(sub, dark);
                 }
             }
