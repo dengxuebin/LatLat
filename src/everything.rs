@@ -812,7 +812,7 @@ unsafe fn ev_say_found() {
         if e.waiting {
             return None; // another query is out; its answer sets the timer again
         }
-        let found = ev_found_speech(e.failed, !e.last.trim().is_empty(), &e.hits, e.total, e.sel, ko);
+        let found = ev_found_speech(e.failed, !e.query.trim().is_empty(), &e.hits, e.total, e.sel, ko);
         let scope = std::mem::take(&mut e.scope_new).then(|| ev_scope_speech(here, ko).to_string());
         let line = match (scope, found) {
             (Some(s), Some(f)) => format!("{s} · {f}"),
@@ -914,6 +914,9 @@ unsafe fn ev_move(d: i32) {
 }
 
 unsafe fn ev_toggle_scope() {
+    if ev(|e| e.inline) {
+        return;
+    }
     app(|a| a.s.ev_here ^= true);
     ev(|e| e.scope_new = true); // said with the answer it brings, not alone (one live text would cover the other)
     ev_send();
@@ -949,6 +952,7 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
         VK_DOWN if !alt => ev_move(1),
         VK_PRIOR if !alt => ev_move(-page),
         VK_NEXT if !alt => ev_move(page),
+        VK_O if alt && !ctrl && inline => return Some(true),
         VK_O if alt && !ctrl => ev_toggle_scope(),
         _ => return if inline { None } else { Some(false) },
     }
@@ -1038,8 +1042,10 @@ fn ev_date(ft: u64) -> String {
 
 unsafe fn paint_ev(h: HWND) {
     let g = geo_now();
-    let (dpi, font, small, icon_font, accent, here, sort) =
+    let inline = ev(|e| e.inline);
+    let (dpi, font, small, icon_font, accent, popup_here, sort) =
         app(|a| (a.dpi, a.font, a.small_font, a.icon_font, a.s.accent_now(), a.s.ev_here, a.s.ev_sort));
+    let here = inline || popup_here;
     let (sort_col, sort_desc) = ev_sort_col(sort);
     // icons for the rows about to show, once each
     let (top, n, shown) = ev(|e| (e.top, e.hits.len(), e.rows));
@@ -1054,7 +1060,7 @@ unsafe fn paint_ev(h: HWND) {
         }
     }
     let (rows, sel, hot, waiting, failed, total, typed, inline) =
-        ev(|e| (e.hits[e.top.min(n)..(e.top + shown).min(n)].to_vec(), e.sel, e.hot, e.waiting, e.failed, e.total, !e.last.trim().is_empty(), e.inline));
+        ev(|e| (e.hits[e.top.min(n)..(e.top + shown).min(n)].to_vec(), e.sel, e.hot, e.waiting, e.failed, e.total, !e.query.trim().is_empty(), e.inline));
     let ilist = small_ilist();
     let s = |v: i32| v * dpi / 96;
     buffered(h, |dc, rc| {
@@ -1074,7 +1080,8 @@ unsafe fn paint_ev(h: HWND) {
             frame(dc, g.check, 1, if hot_scope { pal().text } else { pal().sub });
         }
         let label = RECT { left: g.check.right + s(8), ..g.scope };
-        text(dc, label, tr("Only under this folder", "이 폴더 아래에서만"), font, if hot_scope || here { pal().text } else { pal().sub }, DT_LEFT);
+        let scope_label = if inline { tr("This folder and below", "현재 폴더 및 하위 폴더") } else { tr("Only under this folder", "이 폴더 아래에서만") };
+        text(dc, label, scope_label, font, if hot_scope || here { pal().text } else { pal().sub }, DT_LEFT);
         let count = match (failed, waiting, rows.is_empty() && total == 0) {
             (true, ..) => tr("Everything did not answer", "Everything 응답 없음").to_string(),
             (_, true, _) => tr("Searching…", "찾는 중…").to_string(),
@@ -1198,7 +1205,8 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             WM_MOUSEMOVE => {
                 let (x, y) = xy(lp);
                 let g = geo_now();
-                let spot = ev_hit(&g, x, y);
+                let inline = ev(|e| e.inline);
+                let spot = ev_hit(&g, x, y).filter(|s| !inline || !matches!(s, EvSpot::Scope));
                 match spot {
                     Some(EvSpot::Row(j)) if ev(|e| e.top + j < e.hits.len()) => ev_tip(Some(ev(|e| e.top) + j), g.rows[j], x),
                     _ => ev_tip_hide(),
@@ -1239,7 +1247,8 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 let (x, y) = xy(lp);
                 match ev_hit(&geo_now(), x, y) {
-                    Some(EvSpot::Scope) => ev_toggle_scope(),
+                    Some(EvSpot::Scope) if !ev(|e| e.inline) => ev_toggle_scope(),
+                    Some(EvSpot::Scope) => {},
                     Some(EvSpot::Head(c)) => ev_sort_by(c),
                     Some(EvSpot::Row(j)) => {
                         let k = ev(|e| e.top + j);
