@@ -3227,21 +3227,21 @@ mod tests {
         let labels = |items: &[(usize, &str, &str)]| items.iter().map(|v| v.1).collect::<Vec<_>>();
         assert_eq!(labels(&VIEW_BUTTONS), ["Change layout…"]);
         assert_eq!(labels(&VIEW_TOP), [
-            "Folder tree\\tCtrl+Shift+E",
+            "Folder tree\tCtrl+Shift+E",
             "Tabs in panes",
-            "Show hidden files\\tCtrl+H",
+            "Show hidden files\tCtrl+H",
             "Show file name extensions",
             "Double-click empty space: parent folder",
-            "Bring LatLat to front from anywhere\\tWin+Alt+E",
+            "Bring LatLat to front from anywhere\tWin+Alt+E",
             "Bring LatLat to the desktop I'm using",
             "Win+Alt+E brings LatLat to the monitor with the mouse",
-            "Add \\"Open in LatLat\\" to Explorer's right-click menu",
+            "Add \"Open in LatLat\" to Explorer's right-click menu",
             "Open folders in LatLat instead of Explorer",
             "Colour theme",
         ]);
         assert_eq!(labels(&VIEW_THEME_SETTINGS), ["Light / dark theme", "Follow Windows light/dark"]);
         assert_eq!(labels(&VIEW_THEME_PRESETS), ["Classic", "One Dark / One Light", "Nord", "Dracula"]);
-        assert_eq!(labels(&VIEW_END), ["Keyboard shortcuts\\tCtrl+/", "About LatLat"]);
+        assert_eq!(labels(&VIEW_END), ["Keyboard shortcuts\tCtrl+/", "About LatLat"]);
     }
 
     // Every view menu item is named in README.md / README.ko.md as "View > <its name>" / "보기 > <이름>",
@@ -3249,9 +3249,8 @@ mod tests {
     #[test]
     fn view_menu_names_in_readmes() {
         let (md, md_ko) = (include_str!("../README.md"), include_str!("../README.ko.md"));
-        // Help is the F1 row of the shortcut table and About only shows the version: neither is a setting to find.
-        // The language item ("한국어 (Korean)") is not in these tables; the READMEs name it as English or Korean.
-        let skip = [ID_HELP, ID_ABOUT];
+        // About shows the version only; it is the sole root item without a View-path description.
+        let skip = [ID_ABOUT];
         let mut names: Vec<(&str, &str)> = VIEW_TOP.iter().chain(&VIEW_END).chain(&VIEW_BUTTONS).filter(|v| !skip.contains(&v.0)).map(|v| (v.1, v.2)).collect();
         names.push(("Selection colour", "선택 색"));
         let name = |s: &'static str| s.split('\t').next().unwrap();
