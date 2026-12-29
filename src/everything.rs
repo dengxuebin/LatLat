@@ -959,7 +959,60 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
     Some(true)
 }
 
-// Enter / click: the active pane shows the result's folder with the result selected (Ctrl: a folder opens).
+// Space in the Filter opens Quick Look for the selected Everything hit without changing the pane's folder.
+pub(crate) unsafe fn open_ev_peek(i: usize) {
+    let Some((hit, pane)) = ev(|e| {
+        let hit = e.inline.then(|| e.sel.and_then(|k| e.hits.get(k).cloned())).flatten()?;
+        Some((hit, e.pane))
+    }) else {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    };
+    if pane_of(pane) != Some(i) {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    open_peek_path(i, ev_full(&hit), hit.name);
+}
+
+/// Moves the selection to the previous / next Everything hit while its direct Quick Look is open.
+pub(crate) unsafe fn ev_peek_step(prev: bool) -> bool {
+    let selected = ev(|e| {
+        let old = e.sel;
+        let next = ev_step(old, e.hits.len(), if prev { -1 } else { 1 });
+        if next == old {
+            return None;
+        }
+        e.sel = next;
+        if let Some(k) = next {
+            e.top = ev_scroll(e.top, k, e.rows);
+            e.hits.get(k).cloned()
+        } else {
+            None
+        }
+    });
+    let Some(hit) = selected else { return false };
+    let (h, inline) = ev(|e| (e.h, e.inline));
+    if !inline || h.0.is_null() {
+        return false;
+    }
+    _ = InvalidateRect(Some(h), None, false);
+    show_peek_path(ev_full(&hit), hit.name);
+    true
+}
+
+/// After a direct search-result preview closes, keep the Filter entry ready for more typing.
+pub(crate) unsafe fn ev_focus_filter(i: usize) {
+    let Some(pane) = app(|a| a.panes.get(i).and_then(|p| p.as_ref().map(|p| p.hwnd))) else { return };
+    if !ev(|e| e.inline && e.pane == pane) {
+        return;
+    }
+    if let Some(edit) = pane_ctl(i, ID_FILTER) {
+        _ = SetFocus(Some(edit));
+    }
+}
+
+// Enter / double-click: the active pane shows the result's folder with the result selected (Ctrl: a folder opens).
 unsafe fn ev_open(k: Option<usize>, into: bool) {
     let Some((hit, inline_pane)) = ev(|e| k.and_then(|k| e.hits.get(k).cloned()).map(|hit| (hit, e.inline.then_some(e.pane)))) else {
         _ = MessageBeep(MB_ICONWARNING);
@@ -1251,9 +1304,22 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     Some(EvSpot::Scope) => {},
                     Some(EvSpot::Head(c)) => ev_sort_by(c),
                     Some(EvSpot::Row(j)) => {
-                        let k = ev(|e| e.top + j);
+                        let (k, inline, edit) = ev(|e| (e.top + j, e.inline, e.edit));
                         if k < ev(|e| e.hits.len()) {
-                            ev_open(Some(k), wp.0 & MK_CONTROL.0 as usize != 0);
+                            if inline && msg == WM_LBUTTONDOWN {
+                                // A single click selects the result but keeps the current folder and Filter focus.
+                                ev(|e| {
+                                    e.sel = Some(k);
+                                    e.said.clear();
+                                });
+                                LAST_TYPED.set(None); // a following Space is an intentional preview, not search text
+                                if !edit.0.is_null() {
+                                    _ = SetFocus(Some(edit));
+                                }
+                                _ = InvalidateRect(Some(h), None, false);
+                            } else {
+                                ev_open(Some(k), wp.0 & MK_CONTROL.0 as usize != 0);
+                            }
                         }
                     }
                     None => {}
