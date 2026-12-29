@@ -885,7 +885,7 @@ pub(crate) extern "system" fn pane_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                     let empty = pane_ctl(i, ID_FILTER).is_none_or(|edit| text_of(edit).trim().is_empty());
                     if empty {
                         ev_clear_inline(i);
-                    } else if ev_window().is_some() {
+                    } else if ev_window().is_some() || ev_inline_for_pane(h) {
                         open_ev_from_filter(i);
                     }
                 }
