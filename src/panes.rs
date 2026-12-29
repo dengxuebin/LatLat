@@ -385,6 +385,7 @@ pub(crate) unsafe fn layout_pane(h: HWND) {
     let Some((moves, pg)) = head_moves(h) else { return };
     let ctl = |id: i32| GetDlgItem(Some(h), id).unwrap_or_default();
     move_all(&moves, Some((&eb, pg.view)));
+    ev_layout_pane(h, pg.view); // keep the embedded Everything result surface over the Explorer list
     // The Shell list can be born at a zero-sized rectangle before the pane's first layout.
     // Retry after ExplorerBrowser::SetRect gives it its real on-screen bounds.
     register_view_drop(i);
