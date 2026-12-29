@@ -79,6 +79,7 @@ pub(crate) struct EvState {
     hits: Vec<EvHit>,
     total: u32,
     sel: Option<usize>,
+    results_focused: bool, // Delete acts on a result only after the list was explicitly picked
     top: usize,
     hot: Option<EvSpot>,
     rows: usize, // rows on screen while open
@@ -552,6 +553,7 @@ unsafe fn ev_send() {
         e.said.clear(); // a new answer is read even when it says what the last one said
         e.gen = e.gen.wrapping_add(1);
         (e.hits, e.total, e.sel, e.top, e.failed) = (Vec::new(), 0, None, 0, false);
+        e.results_focused = false; // while typing, Delete edits the query rather than deleting the default first hit
         e.waiting = text.is_some();
         REPLY_BASE.wrapping_add(e.gen)
     });
@@ -667,6 +669,7 @@ unsafe fn ev_move(d: i32) {
     let (h, line) = ev(|e| {
         let was = e.sel;
         e.sel = ev_step(e.sel, e.hits.len(), d);
+        e.results_focused = e.sel.is_some();
         if let Some(k) = e.sel {
             e.top = ev_scroll(e.top, k, e.rows);
         }
@@ -688,21 +691,25 @@ unsafe fn ev_move(d: i32) {
 unsafe fn ev_select_row(k: usize) {
     ev_tip_hide();
     let ko = KO.load(Ordering::Relaxed);
-    let (h, line) = ev(|e| {
+    let (h, edit, line) = ev(|e| {
         if k >= e.hits.len() {
-            return (e.h, None);
+            return (e.h, e.edit, None);
         }
         let was = e.sel;
         e.sel = Some(k);
+        e.results_focused = true;
         e.top = ev_scroll(e.top, k, e.rows);
         let line = (was != Some(k)).then(|| ev_speech(&e.hits[k], k + 1, e.hits.len(), e.total, ko));
         let line = line.filter(|l| *l != e.said);
         if let Some(l) = &line {
             e.said = l.clone();
         }
-        (e.h, line)
+        (e.h, e.edit, line)
     });
     _ = InvalidateRect(Some(h), None, false);
+    if !edit.0.is_null() {
+        _ = SetFocus(Some(edit));
+    }
     if let Some(t) = line {
         say_only(&t);
     }
@@ -741,7 +748,7 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
         VK_PRIOR if !alt => ev_move(-page),
         VK_NEXT if !alt => ev_move(page),
         VK_O if alt && !ctrl => ev_toggle_scope(),
-        VK_DELETE if ev(|e| e.sel.is_some()) => {
+        VK_DELETE if ev(|e| e.results_focused && e.sel.is_some()) => {
             // A held Delete must not queue the same file more than once.
             if m.lParam.0 & (1 << 30) == 0 {
                 ev_delete_selected(ev(|e| e.sel), shift);
@@ -1080,6 +1087,7 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             WM_ERASEBKGND => return LRESULT(1),
             WM_CTLCOLOREDIT => return edit_colors(wp),
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE => {
+                ev(|e| e.results_focused = false);
                 _ = KillTimer(Some(h), TIMER_EV_SAY); // still typing: nothing is read until the answers settle
                 _ = SetTimer(Some(h), TIMER_EV_QUERY, 90, None);
             }
