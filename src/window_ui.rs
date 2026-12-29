@@ -548,7 +548,7 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 };
                 if n == 7 && GetMenuItemID(sub, 0) == ID_TB_THEME as u32 {
                     let (current, dark, follows) = app(|a| (a.s.theme as usize, a.s.dark, a.s.follow));
-                    check_sub(ID_TB_THEME, dark);
+                    check_sub(ID_TB_THEME as usize, dark);
                     check_sub(ID_FOLLOW, follows);
                     for (k, (id, _, _)) in VIEW_THEME_PRESETS.iter().enumerate() {
                         check_sub(*id, current == k);
