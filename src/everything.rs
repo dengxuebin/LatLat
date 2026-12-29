@@ -185,7 +185,7 @@ pub(crate) fn ev_text(raw: &str, under: Option<&str>) -> Option<String> {
 }
 
 /// The Filter field is always limited to its pane's current filesystem folder and descendants. The standalone
-/// toolbar popup searches the whole PC by default and uses its own \`only_here\` preference when Alt+O is toggled.
+/// toolbar popup searches the whole PC by default and uses its own only_here preference when Alt+O is toggled.
 pub(crate) fn ev_scoped_text(raw: &str, inline: bool, only_here: bool, current: &str) -> Option<String> {
     if inline && !is_fs(current) {
         return None; // a shell place such as This PC has no directory to scope to; never fall back to the whole PC
