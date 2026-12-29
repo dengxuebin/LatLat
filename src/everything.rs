@@ -602,7 +602,11 @@ unsafe extern "system" fn ev_filter_wheel_proc(h: HWND, msg: u32, wp: WPARAM, lp
     if msg == WM_MOUSEWHEEL {
         let target = ev(|e| if e.inline && e.edit == h { e.h } else { HWND::default() });
         if !target.0.is_null() {
-            return SendMessageW(target, msg, wp, lp);
+            let pt = POINT { x: (lp.0 as u32 & 0xffff) as i16 as i32, y: (lp.0 as u32 >> 16) as i16 as i32 };
+            let mut rc = RECT::default();
+            if GetWindowRect(target, &mut rc).is_ok() && pt.x >= rc.left && pt.x < rc.right && pt.y >= rc.top && pt.y < rc.bottom {
+                return SendMessageW(target, msg, wp, lp);
+            }
         }
     }
     DefSubclassProc(h, msg, wp, lp)
