@@ -425,6 +425,23 @@ unsafe fn geo_now() -> EvGeo {
 }
 
 pub(crate) unsafe fn open_ev() {
+    open_ev_at(None, None);
+}
+
+// Typing in a pane's search field opens this same Everything results window, with the text already entered.
+// The field is only an entry point: all matching, sorting, scope and result actions are the very same as Ctrl+Shift+F.
+pub(crate) unsafe fn open_ev_from_filter(i: usize) {
+    let Some(pane) = app(|a| a.panes.get(i).and_then(|p| p.as_ref().map(|p| p.hwnd))) else { return };
+    let Some(edit) = pane_ctl(i, ID_FILTER) else { return };
+    let raw = text_of(edit);
+    if raw.trim().is_empty() {
+        return;
+    }
+    _ = KillTimer(Some(pane), TIMER_FILTER);
+    open_ev_at(Some(edit), Some(raw));
+}
+
+unsafe fn open_ev_at(anchor: Option<HWND>, initial: Option<String>) {
     if ev_window().is_none() {
         _ = MessageBeep(MB_ICONWARNING);
         set_note(tr("Everything is not running · start it to search the whole PC", "Everything이 실행 중이 아님 · 실행하면 PC 전체에서 찾을 수 있음").into());
@@ -432,7 +449,14 @@ pub(crate) unsafe fn open_ev() {
     }
     let (open, edit, closed, last) = ev(|e| (e.h, e.edit, e.closed, e.last.clone()));
     if !open.0.is_null() {
-        _ = SetFocus(Some(edit));
+        if let Some(text) = initial.as_ref() {
+            _ = SetWindowTextW(edit, &HSTRING::from(text.as_str()));
+            _ = SetFocus(Some(edit));
+            let end = text.encode_utf16().count() as isize;
+            SendMessageW(edit, EM_SETSEL, Some(WPARAM(end as usize)), Some(LPARAM(end)));
+        } else {
+            _ = SetFocus(Some(edit));
+        }
         return;
     }
     // a click on the button first deactivates (closes) the popup; don't reopen it right away
@@ -441,11 +465,15 @@ pub(crate) unsafe fn open_ev() {
     }
     let (main, font, fh, dpi) = app(|a| (a.main, a.font, a.fh, a.dpi));
     let mut rc = RECT::default();
-    match GetDlgItem(Some(main), ID_TB_EV) {
-        Ok(b) if IsWindowVisible(b).as_bool() => _ = GetWindowRect(b, &mut rc),
-        _ => {
-            _ = GetWindowRect(main, &mut rc);
-            rc = RECT { left: rc.left + 24 * dpi / 96, top: rc.top, right: rc.left, bottom: rc.top + 60 * dpi / 96 };
+    if let Some(anchor) = anchor.filter(|h| IsWindow(Some(*h)).as_bool()) {
+        _ = GetWindowRect(anchor, &mut rc);
+    } else {
+        match GetDlgItem(Some(main), ID_TB_EV) {
+            Ok(b) if IsWindowVisible(b).as_bool() => _ = GetWindowRect(b, &mut rc),
+            _ => {
+                _ = GetWindowRect(main, &mut rc);
+                rc = RECT { left: rc.left + 24 * dpi / 96, top: rc.top, right: rc.left, bottom: rc.top + 60 * dpi / 96 };
+            }
         }
     }
     let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -484,17 +512,26 @@ pub(crate) unsafe fn open_ev() {
             "↑/↓ 결과 고르기 · Enter 그 폴더에서 보기 · Ctrl+Enter 폴더 안으로 · Alt+O 이 폴더 아래에서만 · Esc 닫기",
         )),
     );
+    let from_filter = initial.is_some();
+    let search = initial.unwrap_or(last);
     ev(|e| {
         (e.h, e.edit, e.prev, e.hits, e.total, e.sel, e.top, e.hot) = (h, edit, prev, Vec::new(), 0, None, 0, None);
         e.wheel = 0;
         (e.said, e.scope_new) = (String::new(), false);
         (e.tip, e.tip_row, e.drag) = (tip, None, None);
         (e.waiting, e.failed) = (false, false);
+        e.last = search.clone();
     });
-    // the last search comes back selected, its results with it (EN_CHANGE asks again)
-    _ = SetWindowTextW(edit, &HSTRING::from(last));
+    // A filter-field launch keeps the caret at the end so typing can continue in the same Everything query.
+    // Opening from the toolbar restores the last query selected, as before.
+    _ = SetWindowTextW(edit, &HSTRING::from(search.as_str()));
     _ = SetFocus(Some(edit));
-    SendMessageW(edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+    if from_filter {
+        let end = search.encode_utf16().count() as isize;
+        SendMessageW(edit, EM_SETSEL, Some(WPARAM(end as usize)), Some(LPARAM(end)));
+    } else {
+        SendMessageW(edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+    }
 }
 
 // The search popup is up (shortcut tip after the toolbar button).
