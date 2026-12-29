@@ -322,6 +322,7 @@ pub(crate) struct PeekView {
     pub(crate) busy: bool, // the shell's own dialogs are up: going inactive doesn't close the preview
     pub(crate) settle: i32, // timer ticks waited for the shell's progress window to go
     pub(crate) said: Option<String>, // what a screen reader was last told for the item shown (None: a new item)
+    pub(crate) direct: bool, // opened from an Everything result, not the Explorer list's focused item
 }
 
 /// What a screen reader says for the file on screen: its name first (so held arrows say what differs first),
@@ -363,12 +364,26 @@ fn view<R>(f: impl FnOnce(&mut PeekView) -> R) -> R {
 
 pub(crate) unsafe fn open_peek(i: usize) {
     let Some(fv) = view_of::<IFolderView2>(i) else { return };
-    let (main, dpi, open) = app(|a| (a.main, a.dpi, a.peek));
-    if !open.0.is_null() {
-        return;
-    }
     if fv.GetFocusedItem().unwrap_or(-1) < 0 {
         _ = MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    open_peek_window(i, None);
+}
+
+/// Opens Quick Look directly from an Everything result; it must not navigate the Explorer pane first.
+pub(crate) unsafe fn open_peek_path(i: usize, path: String, name: String) {
+    if !Path::new(&path).exists() {
+        _ = MessageBeep(MB_ICONWARNING);
+        set_note(format!("{}: {path}", tr("File is no longer available", "파일을 더 이상 사용할 수 없음")));
+        return;
+    }
+    open_peek_window(i, Some((path, name)));
+}
+
+unsafe fn open_peek_window(i: usize, direct: Option<(String, String)>) {
+    let (main, dpi, open) = app(|a| (a.main, a.dpi, a.peek));
+    if !open.0.is_null() {
         return;
     }
     let s = |v: i32| v * dpi / 96;
@@ -384,8 +399,19 @@ pub(crate) unsafe fn open_peek(i: usize) {
     };
     let square = DWMWCP_DONOTROUND;
     _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &square as *const _ as _, 4);
-    app(|a| (a.peek, a.peek_pane) = (h, i));
-    load_peek(false);
+    app(|a| {
+        (a.peek, a.peek_pane) = (h, i);
+        if let Some((_, name)) = &direct {
+            a.peek_name = name.clone();
+        }
+    });
+    view(|v| v.direct = direct.is_some());
+    if let Some((path, name)) = direct {
+        a11y_name(h, Some(&peek_speech(&name, &[], false, KO.load(Ordering::Relaxed))));
+        ask(Some(PeekReq { path, w: 0, h: 0, hwnd: 0, plain: false, fetch: false }));
+    } else {
+        load_peek(false);
+    }
     // the keys, read on opening only: show_item takes them off for the next file
     a11y_role(h, ROLE_SYSTEM_DIALOG);
     a11y_desc(h, Some(tr("←/→: previous/next file · Esc: close · F2: rename · Del: Recycle Bin", "←/→: 이전·다음 파일 · Esc: 닫기 · F2: 이름 바꾸기 · Del: 휴지통")));
