@@ -372,7 +372,7 @@ pub(crate) fn ev_geo_cols(fh: i32, dpi: i32, n: usize, w: i32, cols: Option<[f64
 
 // Compact layout for an embedded pane view: the query stays in the real Filter field above,
 // so the result area begins immediately with scope/count, then the same sortable columns and rows.
-pub(crate) fn ev_geo_inline(fh: i32, dpi: i32, n: usize, w: i32, h: i32, cols: Option<[f64; 3]>) -> EvGeo {
+pub(crate) fn ev_geo_inline(_fh: i32, dpi: i32, n: usize, w: i32, h: i32, cols: Option<[f64; 3]>) -> EvGeo {
     let s = |v: i32| v * dpi / 96;
     let pad = s(6);
     let line = RECT { left: pad, top: pad, right: w - pad, bottom: pad + s(30) };
@@ -1417,6 +1417,17 @@ mod tests {
         assert_eq!(ev_border_at(&g2, g2.head[3].left - 4, g2.head[3].bottom - 1, 96), Some(2));
         assert_eq!(ev_border_at(&g2, g2.head[1].left + 20, g2.head[1].top + 5, 96), None);
         assert_eq!(ev_border_at(&g2, g2.head[1].left, g2.rows[0].top + 5, 96), None); // only in the title row
+        // The Filter's results occupy the pane's list area; the query itself stays in the pane header.
+        let embedded = ev_geo_inline(16, 96, 8, 400, 400, None);
+        assert_eq!((embedded.scope.top, embedded.head[0].top, embedded.rows[0].top), (6, 40, 68));
+        assert_eq!(embedded.rows.len(), 8);
+        assert!(embedded.rows.last().unwrap().bottom <= 400);
+        assert!(embedded.head.windows(2).all(|p| p[0].right == p[1].left && p[0].left < p[0].right));
+        assert_eq!(ev_hit(&embedded, embedded.check.left + 2, embedded.check.top + 2), Some(EvSpot::Scope));
+        let narrow_inline = ev_geo_inline(16, 96, 3, 150, 160, None);
+        assert!(narrow_inline.head[3].right <= 144);
+        assert!(narrow_inline.head.windows(2).all(|p| p[0].right == p[1].left));
+        assert!(narrow_inline.rows.last().unwrap().bottom <= 160);
         assert_eq!(ev_cols_parse("0.42, 0.7,0.84"), Some([0.42, 0.7, 0.84]));
         for bad in ["", "0.5,0.4,0.8", "0.1,0.2", "0,0.5,0.8", "0.1,0.5,1", "a,b,c", "0.1,0.2,0.3,0.4", "NaN,0.5,0.8"] {
             assert_eq!(ev_cols_parse(bad), None, "{bad}");
