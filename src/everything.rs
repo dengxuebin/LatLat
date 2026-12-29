@@ -56,6 +56,8 @@ pub(crate) struct EvPick {
 pub(crate) struct EvState {
     h: HWND,
     edit: HWND,
+    inline: bool, // results are drawn in a pane's file-list area, not a floating window
+    pane: HWND,   // owning pane while inline
     prev: HWND, // focus before the popup opened; Esc goes back there
     gen: u32,   // last query sent
     waiting: bool,
@@ -368,6 +370,39 @@ pub(crate) fn ev_geo_cols(fh: i32, dpi: i32, n: usize, w: i32, cols: Option<[f64
     EvGeo { w, h: list.bottom + pad, field, glass, edit, scope, check, count, head, list, rows }
 }
 
+// Compact layout for an embedded pane view: the query stays in the real Filter field above,
+// so the result area begins immediately with scope/count, then the same sortable columns and rows.
+pub(crate) fn ev_geo_inline(fh: i32, dpi: i32, n: usize, w: i32, h: i32, cols: Option<[f64; 3]>) -> EvGeo {
+    let s = |v: i32| v * dpi / 96;
+    let pad = s(6);
+    let line = RECT { left: pad, top: pad, right: w - pad, bottom: pad + s(30) };
+    let mid = (line.top + line.bottom) / 2;
+    let check = RECT { left: line.left + s(8), top: mid - s(8), right: line.left + s(24), bottom: mid + s(8) };
+    let scope = RECT { right: line.left + s(270), ..line };
+    let count = RECT { left: scope.right, right: line.right - s(8), ..line };
+    let ht = line.bottom + s(4);
+    let (x0, xr) = (pad, w - pad - s(6));
+    let span = (xr - x0).max(1);
+    let borders = if span < s(160) {
+        [span / 4, span / 2, span * 3 / 4]
+    } else {
+        ev_borders(span, dpi, cols)
+    };
+    let [x1, x2, x3] = borders.map(|b| x0 + b);
+    let col = |l: i32, r: i32| RECT { left: l, top: ht, right: r, bottom: ht + s(26) };
+    let head = [col(x0, x1), col(x1, x2), col(x2, x3), col(x3, xr)];
+    let top = ht + s(26) + s(2);
+    let rh = s(EV_RH);
+    let rows = (0..n).map(|k| RECT {
+        left: pad,
+        top: top + k as i32 * rh,
+        right: w - pad,
+        bottom: top + (k as i32 + 1) * rh,
+    }).collect();
+    let list = RECT { left: pad, top, right: w - pad, bottom: top + n as i32 * rh };
+    EvGeo { w, h, field: RECT::default(), glass: RECT::default(), edit: RECT::default(), scope, check, count, head, list, rows }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum EvSpot {
     Scope,
@@ -420,25 +455,134 @@ pub(crate) unsafe fn ev_watch() {
 // ---------- popup ----------
 
 unsafe fn geo_now() -> EvGeo {
-    let (n, w) = ev(|e| (e.rows, e.w));
-    app(|a| ev_geo_cols(a.fh, a.dpi, n, w, a.s.ev_cols))
+    let (n, w, h, inline) = ev(|e| (e.rows, e.w, e.h, e.inline));
+    app(|a| {
+        if inline {
+            let mut rc = RECT::default();
+            _ = GetClientRect(h, &mut rc);
+            ev_geo_inline(a.fh, a.dpi, n, rc.right, rc.bottom, a.s.ev_cols)
+        } else {
+            ev_geo_cols(a.fh, a.dpi, n, w, a.s.ev_cols)
+        }
+    })
 }
 
 pub(crate) unsafe fn open_ev() {
     open_ev_at(None, None);
 }
 
-// Typing in a pane's search field opens this same Everything results window, with the text already entered.
-// The field is only an entry point: all matching, sorting, scope and result actions are the very same as Ctrl+Shift+F.
+// Filter search stays in the pane: Everything still supplies the matches, but LatLat paints them over
+// the Explorer list area. The actual Filter edit remains in the header, so there is no second search box.
 pub(crate) unsafe fn open_ev_from_filter(i: usize) {
     let Some(pane) = app(|a| a.panes.get(i).and_then(|p| p.as_ref().map(|p| p.hwnd))) else { return };
     let Some(edit) = pane_ctl(i, ID_FILTER) else { return };
     let raw = text_of(edit);
+    _ = KillTimer(Some(pane), TIMER_FILTER);
     if raw.trim().is_empty() {
+        ev_clear_inline(i);
         return;
     }
-    _ = KillTimer(Some(pane), TIMER_FILTER);
-    open_ev_at(Some(edit), Some(raw));
+    if ev_window().is_none() {
+        let h = ev(|e| (e.inline && e.pane == pane).then_some(e.h));
+        if let Some(h) = h {
+            ev(|e| {
+                e.waiting = false;
+                e.failed = true;
+                e.hits.clear();
+                e.total = 0;
+                e.sel = None;
+            });
+            _ = InvalidateRect(Some(h), None, false);
+        } else {
+            _ = MessageBeep(MB_ICONWARNING);
+            set_note(tr("Everything is not running · start it to search the whole PC", "Everything이 실행 중이 아님 · 실행하면 PC 전체에서 찾을 수 있음").into());
+        }
+        return;
+    }
+    set_active(i);
+    let (old, was_inline, old_pane) = ev(|e| (e.h, e.inline, e.pane));
+    if !old.0.is_null() && was_inline && old_pane == pane {
+        ev(|e| e.last = raw);
+        ev_send();
+        return;
+    }
+    if !old.0.is_null() {
+        ev_close(false);
+    }
+
+    let dpi = app(|a| a.dpi);
+    let view = pane_geo_of(pane, dpi).view;
+    let (w, h) = (view.right - view.left, view.bottom - view.top);
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    let Ok(list) = CreateWindowExW(
+        WINDOW_EX_STYLE(0),
+        w!("LatLatEv"),
+        w!(""),
+        WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
+        view.left,
+        view.top,
+        w,
+        h,
+        Some(pane),
+        None,
+        None,
+        None,
+    ) else {
+        return;
+    };
+    let tip_style = WS_POPUP | WINDOW_STYLE(0x01 | 0x02 | 0x10 | 0x20);
+    let tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, None, tip_style, 0, 0, 0, 0, Some(list), None, None, None).unwrap_or_default();
+    if !tip.0.is_null() {
+        let ti = tip_tool(list, w!(""));
+        SendMessageW(tip, TTM_ADDTOOLW, None, Some(LPARAM(&ti as *const _ as isize)));
+        SendMessageW(tip, TTM_SETMAXTIPWIDTH, None, Some(LPARAM((w * 9 / 10) as isize)));
+    }
+    let rows = ev_inline_rows(h, dpi);
+    let prev = GetFocus();
+    ev(|e| {
+        (e.h, e.edit, e.inline, e.pane, e.prev) = (list, edit, true, pane, prev);
+        (e.hits, e.total, e.sel, e.top, e.hot) = (Vec::new(), 0, None, 0, None);
+        (e.rows, e.w, e.wheel) = (rows, w, 0);
+        (e.said, e.scope_new) = (String::new(), false);
+        (e.tip, e.tip_row, e.drag) = (tip, None, None);
+        (e.waiting, e.failed, e.last) = (false, false, raw.clone());
+    });
+    _ = SetWindowPos(list, Some(HWND_TOP), view.left, view.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    ev_send();
+}
+
+// Closing a cleared Filter hides only its embedded results view; it never closes the ordinary Everything popup.
+pub(crate) unsafe fn ev_clear_inline(i: usize) {
+    let Some(pane) = app(|a| a.panes.get(i).and_then(|p| p.as_ref().map(|p| p.hwnd))) else { return };
+    if ev(|e| e.inline && e.pane == pane) {
+        ev_close(false);
+    }
+}
+
+// Reposition the embedded result view after its pane (or the Explorer area) is laid out.
+pub(crate) unsafe fn ev_layout_pane(pane: HWND, view: RECT) {
+    let (h, inline, owner) = ev(|e| (e.h, e.inline, e.pane));
+    if !inline || owner != pane || h.0.is_null() {
+        return;
+    }
+    let (dpi, w, height) = app(|a| (a.dpi, view.right - view.left, view.bottom - view.top));
+    if w <= 0 || height <= 0 {
+        _ = ShowWindow(h, SW_HIDE);
+        return;
+    }
+    let rows = ev_inline_rows(height, dpi);
+    ev(|e| (e.w, e.rows) = (w, rows));
+    _ = SetWindowPos(h, Some(HWND_TOP), view.left, view.top, w, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    _ = InvalidateRect(Some(h), None, false);
+}
+
+fn ev_inline_rows(height: i32, dpi: i32) -> usize {
+    let s = |v: i32| v * dpi / 96;
+    let top = s(6 + 30 + 4 + 26 + 2);
+    let rh = s(EV_RH).max(1);
+    ((height - top).max(0) / rh) as usize
 }
 
 unsafe fn open_ev_at(anchor: Option<HWND>, initial: Option<String>) {
@@ -447,8 +591,8 @@ unsafe fn open_ev_at(anchor: Option<HWND>, initial: Option<String>) {
         set_note(tr("Everything is not running · start it to search the whole PC", "Everything이 실행 중이 아님 · 실행하면 PC 전체에서 찾을 수 있음").into());
         return;
     }
-    let (open, edit, closed, last) = ev(|e| (e.h, e.edit, e.closed, e.last.clone()));
-    if !open.0.is_null() {
+    let (open, edit, closed, last, inline) = ev(|e| (e.h, e.edit, e.closed, e.last.clone(), e.inline));
+    if !open.0.is_null() && !inline {
         if let Some(text) = initial.as_ref() {
             _ = SetWindowTextW(edit, &HSTRING::from(text.as_str()));
             _ = SetFocus(Some(edit));
@@ -459,8 +603,11 @@ unsafe fn open_ev_at(anchor: Option<HWND>, initial: Option<String>) {
         }
         return;
     }
+    if inline {
+        ev_close(false); // Ctrl+Shift+F / the toolbar still opens the standalone Everything window
+    }
     // a click on the button first deactivates (closes) the popup; don't reopen it right away
-    if closed.is_some_and(|t| t.elapsed().as_millis() < 300) {
+    if !inline && closed.is_some_and(|t| t.elapsed().as_millis() < 300) {
         return;
     }
     let (main, font, fh, dpi) = app(|a| (a.main, a.font, a.fh, a.dpi));
@@ -540,12 +687,18 @@ pub(crate) fn ev_popup_up() -> bool {
 }
 
 pub(crate) unsafe fn ev_close(back: bool) {
-    let (h, prev) = ev(|e| (e.h, e.prev));
+    let (h, prev, inline) = ev(|e| (e.h, e.prev, e.inline));
     if h.0.is_null() {
         return;
     }
     _ = DestroyWindow(h);
     if !back {
+        return;
+    }
+    if inline {
+        if !prev.0.is_null() && IsWindow(Some(prev)).as_bool() {
+            _ = SetFocus(Some(prev));
+        }
         return;
     }
     let (main, active, kbd) = app(|a| (a.main, a.s.active, a.tb_kbd));
@@ -719,7 +872,7 @@ unsafe fn ev_sort_by(col: usize) {
 
 // Keys in the search box: moves in the list, Enter, Esc, Alt+O. None: not the box's key, key() goes on.
 pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
-    let edit = ev(|e| e.edit);
+    let (edit, inline) = ev(|e| (e.edit, e.inline));
     if edit.0.is_null() || m.hwnd != edit {
         return None;
     }
@@ -727,6 +880,7 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
     let (ctrl, alt) = (down(VK_CONTROL), down(VK_MENU));
     let page = ev(|e| e.rows) as i32;
     match VIRTUAL_KEY(m.wParam.0 as u16) {
+        VK_ESCAPE if inline => return None, // the pane's normal Escape action clears Filter and closes the view
         VK_ESCAPE => ev_close(true),
         VK_RETURN => {
             app(|a| a.held = Some(VK_RETURN.0)); // its repeats must not open the file in the list after
@@ -745,11 +899,11 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
 
 // Enter / click: the active pane shows the result's folder with the result selected (Ctrl: a folder opens).
 unsafe fn ev_open(k: Option<usize>, into: bool) {
-    let Some(hit) = ev(|e| k.and_then(|k| e.hits.get(k).cloned())) else {
+    let Some((hit, inline_pane)) = ev(|e| k.and_then(|k| e.hits.get(k).cloned()).map(|hit| (hit, e.inline.then_some(e.pane)))) else {
         _ = MessageBeep(MB_ICONWARNING);
         return;
     };
-    let i = app(|a| a.s.active);
+    let i = inline_pane.and_then(|h| pane_of(h)).unwrap_or_else(|| app(|a| a.s.active));
     ev_close(false);
     let (to, name) = ev_target(&hit, into);
     show_in_pane(i, to, name);
@@ -841,16 +995,18 @@ unsafe fn paint_ev(h: HWND) {
             });
         }
     }
-    let (rows, sel, hot, waiting, failed, total, typed) =
-        ev(|e| (e.hits[e.top.min(n)..(e.top + shown).min(n)].to_vec(), e.sel, e.hot, e.waiting, e.failed, e.total, !e.last.trim().is_empty()));
+    let (rows, sel, hot, waiting, failed, total, typed, inline) =
+        ev(|e| (e.hits[e.top.min(n)..(e.top + shown).min(n)].to_vec(), e.sel, e.hot, e.waiting, e.failed, e.total, !e.last.trim().is_empty(), e.inline));
     let ilist = small_ilist();
     let s = |v: i32| v * dpi / 96;
     buffered(h, |dc, rc| {
         fill(dc, rc, pal().card);
         frame(dc, rc, 1, pal().line);
-        fill(dc, g.field, pal().pill);
-        frame(dc, g.field, 1, accent);
-        text(dc, g.glass, ICON_SEARCH, icon_font, EV_ORANGE, DT_CENTER);
+        if !inline {
+            fill(dc, g.field, pal().pill);
+            frame(dc, g.field, 1, accent);
+            text(dc, g.glass, ICON_SEARCH, icon_font, EV_ORANGE, DT_CENTER);
+        }
         // the toggle: a square box, filled with the selection colour and a tick when on
         let hot_scope = hot == Some(EvSpot::Scope);
         if here {
@@ -1046,15 +1202,15 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             }
             WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)),
             WM_DESTROY => {
+                _ = KillTimer(Some(h), TIMER_EV_QUERY);
                 _ = KillTimer(Some(h), TIMER_EV_SAY);
-                // the box's name and keys come off (out of ev()), however the popup goes, so a reused HWND
-                // value doesn't inherit them
-                let edit = ev(|e| e.edit);
-                if !edit.0.is_null() {
+                // The standalone popup owns an edit; the embedded view points at the pane's persistent Filter edit.
+                let (edit, inline) = ev(|e| (e.edit, e.inline));
+                if !inline && !edit.0.is_null() {
                     a11y_clear(edit);
                 }
                 ev(|e| {
-                    (e.h, e.edit, e.hot) = (HWND::default(), HWND::default(), None);
+                    (e.h, e.edit, e.pane, e.inline, e.hot) = (HWND::default(), HWND::default(), HWND::default(), false, None);
                     (e.tip, e.tip_row, e.drag) = (HWND::default(), None, None);
                     e.gen = e.gen.wrapping_add(1); // a reply still on its way finds nobody waiting
                     e.closed = Some(Instant::now());
