@@ -5888,6 +5888,13 @@ mod tests { tr("in", "안") }
         assert_eq!((l("Num/"), l("Shift+Num/"), route("addr", "Num/"), l("Ctrl+Num/")), (RestoreSel, RestoreSel, BoxKey, Shell));
         assert_eq!(route_with("", "Space", true, 9, Some(Duration::from_millis(300))), Shell);
         assert_eq!(l("Space"), Peek);
+        // A focused Filter still types spaces normally; when its embedded Everything view is present, Space previews the selected result.
+        let (no_list, inline_filter, in_main, not_renaming) = (|| false, || true, || true, || false);
+        let filter_space = KeyCtx {
+            addr: false, filt: true, tabs: true, panes: 9, typed_ago: None,
+            list: &no_list, space_view: &inline_filter, in_main: &in_main, renaming: &not_renaming,
+        };
+        assert_eq!(key_route(VK_SPACE, false, false, false, &filter_space), Peek);
         assert_eq!(route("view", "Space"), Peek); // nested Explorer view child still opens Quick Look
         assert_eq!(route("rename", "Space"), Shell); // Space remains part of an inline file name
         assert_eq!((l("Ctrl+Shift+S"), l("Ctrl+F4"), l("Shift+Num+"), l("Num\u{2212}")), (Save, FocusAddr, Match(false), Match(true)));
