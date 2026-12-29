@@ -723,7 +723,13 @@ unsafe fn ev_send() {
         return;
     }
     let raw = text_of(edit);
-    let under = app(|a| a.s.ev_here.then(|| a.s.paths[a.s.active].clone()));
+    // An embedded search belongs to its pane even if the user has since activated another pane.
+    let owner = ev(|e| e.inline.then_some(e.pane));
+    let under = app(|a| {
+        let i = owner.and_then(|h| a.panes.iter().position(|p| p.as_ref().is_some_and(|p| p.hwnd == h)))
+            .unwrap_or(a.s.active);
+        a.s.ev_here.then(|| a.s.paths[i].clone())
+    });
     let text = ev_text(&raw, under.as_deref());
     let ipc = ev_window();
     let id = ev(|e| {
