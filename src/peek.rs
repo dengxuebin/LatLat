@@ -382,6 +382,7 @@ pub(crate) unsafe fn open_peek_path(i: usize, path: String, name: String) {
 }
 
 unsafe fn open_peek_window(i: usize, direct: Option<(String, String)>) {
+    let direct_mode = direct.is_some();
     let (main, dpi, open) = app(|a| (a.main, a.dpi, a.peek));
     if !open.0.is_null() {
         return;
@@ -414,11 +415,15 @@ unsafe fn open_peek_window(i: usize, direct: Option<(String, String)>) {
     }
     // the keys, read on opening only: show_item takes them off for the next file
     a11y_role(h, ROLE_SYSTEM_DIALOG);
-    a11y_desc(h, Some(tr("←/→: previous/next file · Esc: close · F2: rename · Del: Recycle Bin", "←/→: 이전·다음 파일 · Esc: 닫기 · F2: 이름 바꾸기 · Del: 휴지통")));
+    let desc = if direct_mode {
+        tr("←/→: previous/next search result · Esc: close", "←/→: 이전·다음 검색 결과 · Esc: 닫기")
+    } else {
+        tr("←/→: previous/next file · Esc: close · F2: rename · Del: Recycle Bin", "←/→: 이전·다음 파일 · Esc: 닫기 · F2: 이름 바꾸기 · Del: 휴지통")
+    };
+    a11y_desc(h, Some(desc));
     _ = ShowWindow(h, SW_SHOW);
 }
 
-// Asks the worker for the pane's focused item at the picture area's size. plain: skip the preview handler.
 /// Replaces the item shown by a direct Everything-result preview (used for ←/→ within its result set).
 pub(crate) unsafe fn show_peek_path(path: String, name: String) {
     let h = app(|a| {
@@ -433,6 +438,7 @@ pub(crate) unsafe fn show_peek_path(path: String, name: String) {
     ask(Some(PeekReq { path, w: 0, h: 0, hwnd: 0, plain: false, fetch: false }));
 }
 
+// Asks the worker for the pane's focused item at the picture area's size. plain: skip the preview handler.
 pub(crate) unsafe fn load_peek(plain: bool) {
     let Some(fv) = view_of::<IFolderView2>(app(|a| a.peek_pane)) else { return };
     show_item(fv.GetItem::<IShellItem>(fv.GetFocusedItem().unwrap_or(-1)).ok(), plain);
