@@ -481,7 +481,7 @@ Num/\tRestore the earlier selection in this folder: the items selected before a 
 Shift+F2\tCompare with another pane's folder: the files only on one side or newer there are selected in both panes (by name, size and date modified; then Ctrl+M, C copies them; also I in the ⇄ menu)\n\
 Insert\tSelect or deselect the focused item and move to the next (hold to mark several in a row)\n\
 Ctrl+F\tSearch with Everything (same full-PC results and syntax as Ctrl+Shift+F; type to search)\n\\
-Alt+↓ in the search field\tFile types: pictures, videos, documents ... (or click the search field's icon)\n\\
+Alt+↓ in the filter\tFile types: pictures, videos, documents ... (or click the filter's icon)\n\\
 Ctrl+Shift+F\tSearch the whole PC with Everything, while it runs (same search as Ctrl+F or the orange magnifier): ↑/↓ choose, Enter shows the item in the active pane, Ctrl+Enter opens a folder, Alt+O only under this folder\n\\
 Ctrl+T / Ctrl+W\tNew tab (same folder) / close tab, with tabs on (View menu)\n\
 Ctrl+K\tDuplicate the current tab\n\
@@ -555,7 +555,7 @@ Num/\t이 폴더의 이전 선택 되살리기: 잘못 누른 클릭·Esc·다�
 Shift+F2\t다른 패널 폴더와 비교: 한쪽에만 있거나 더 새 파일을 양쪽 패널에서 선택 (이름·크기·수정한 날짜 기준, 이어서 Ctrl+M, C로 복사, ⇄ 메뉴 I도 같음)\n\
 Insert\t포커스한 항목 선택·해제 후 다음 항목으로 (누르고 있으면 연달아 선택)\n\
 Ctrl+F\tEverything 검색 (Ctrl+Shift+F와 같은 전체 검색 결과 및 문법; 입력해 검색)\n\\
-검색 칸에서 Alt+↓\t파일 종류: 사진·동영상·문서 … (검색 칸 아이콘 클릭도 가능)\n\\
+필터 칸에서 Alt+↓\t파일 종류: 사진·동영상·문서 … (필터 칸 아이콘 클릭도 가능)\n\\
 Ctrl+Shift+F\tEverything으로 PC 전체 검색 (실행 중일 때; Ctrl+F 또는 주황색 돋보기와 같은 검색): ↑/↓ 결과 선택, Enter 해당 폴더에서 표시, Ctrl+Enter 폴더 열기, Alt+O 이 폴더 아래에서만\n\\
 Ctrl+T / Ctrl+W\t새 탭(같은 폴더) / 탭 닫기, 탭을 켰을 때 (보기 메뉴)\n\
 Ctrl+K\t지금 탭 복제\n\
