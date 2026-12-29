@@ -637,6 +637,7 @@ unsafe fn open_ev_at(anchor: Option<HWND>, initial: Option<String>) {
     if !open.0.is_null() && !inline {
         if let Some(text) = initial.as_ref() {
             _ = SetWindowTextW(edit, &HSTRING::from(text.as_str()));
+            ev(|e| (e.query, e.last) = (text.clone(), text.clone()));
             _ = SetFocus(Some(edit));
             let end = text.encode_utf16().count() as isize;
             SendMessageW(edit, EM_SETSEL, Some(WPARAM(end as usize)), Some(LPARAM(end)));
@@ -709,7 +710,10 @@ unsafe fn open_ev_at(anchor: Option<HWND>, initial: Option<String>) {
         (e.said, e.scope_new) = (String::new(), false);
         (e.tip, e.tip_row, e.drag) = (tip, None, None);
         (e.waiting, e.failed) = (false, false);
-        e.last = search.clone();
+        e.query = search.clone();
+        if !from_filter {
+            e.last = search.clone();
+        }
     });
     // A filter-field launch keeps the caret at the end so typing can continue in the same Everything query.
     // Opening from the toolbar restores the last query selected, as before.
@@ -760,17 +764,20 @@ unsafe fn ev_send() {
         return;
     }
     let raw = text_of(edit);
-    // An embedded search belongs to its pane even if the user has since activated another pane.
-    let owner = ev(|e| e.inline.then_some(e.pane));
-    let under = app(|a| {
+    // An embedded Filter search belongs to its pane even if another pane has since become active.
+    let (inline, owner) = ev(|e| (e.inline, e.inline.then_some(e.pane)));
+    let (current, only_here) = app(|a| {
         let i = owner.and_then(|h| a.panes.iter().position(|p| p.as_ref().is_some_and(|p| p.hwnd == h)))
             .unwrap_or(a.s.active);
-        a.s.ev_here.then(|| a.s.paths[i].clone())
+        (a.s.paths[i].clone(), a.s.ev_here)
     });
-    let text = ev_text(&raw, under.as_deref());
+    let text = ev_scoped_text(&raw, inline, only_here, &current);
     let ipc = ev_window();
     let id = ev(|e| {
-        e.last = raw;
+        e.query = raw.clone();
+        if !inline {
+            e.last = raw;
+        }
         e.said.clear(); // a new answer is read even when it says what the last one said
         e.gen = e.gen.wrapping_add(1);
         (e.hits, e.total, e.sel, e.top, e.failed) = (Vec::new(), 0, None, 0, false);
