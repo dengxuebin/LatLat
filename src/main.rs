@@ -3224,7 +3224,7 @@ mod tests {
 
     #[test]
     fn alt_menu_contains_only_the_requested_items() {
-        let labels = |items: &[(usize, &str, &str)]| items.iter().map(|v| v.1).collect::<Vec<_>>();
+        let labels = |items: &[(usize, &'static str, &'static str)]| items.iter().map(|v| v.1).collect::<Vec<_>>();
         assert_eq!(labels(&VIEW_BUTTONS), ["Change layout…"]);
         assert_eq!(labels(&VIEW_TOP), [
             "Folder tree\tCtrl+Shift+E",
