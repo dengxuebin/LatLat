@@ -122,7 +122,7 @@ pub(crate) const LIGHT: Palette = Palette {
     line: 0xE4E0D8,
     pill: 0xF4F2EE,
     text: 0x2A2825,
-    sub: 0x7C776F,
+    sub: 0x716C64,
     warn: 0xC42B1C,
     accents: [("하늘", 0x8DB5E8), ("그레이", 0xC5C5C5), ("라벤더", 0xA99BE0), ("세이지", 0x8CC5A8), ("피치", 0xEFAE92), ("로즈", 0xE7A1B5)],
 };
