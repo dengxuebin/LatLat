@@ -982,9 +982,7 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
         VK_O if alt && !ctrl && inline => return Some(true),
         VK_O if alt && !ctrl => ev_toggle_scope(),
         _ => {
-            if !inline && row_active {
-                ev(|e| e.row_active = false);
-            }
+            // EN_CHANGE (not modifier keys such as Shift) clears row_active when the query itself changes.
             return if inline { None } else { Some(false) };
         }
     }
