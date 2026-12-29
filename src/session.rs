@@ -1340,7 +1340,6 @@ mod tests {
             "accent_dark=4B4B4B",
             "accent_sys=0",
             "dark=0",
-            "theme=0",
             "follow_theme=0",
             "dblup=1",
             "tree=1",
