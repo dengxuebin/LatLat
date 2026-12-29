@@ -3222,6 +3222,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn alt_menu_contains_only_the_requested_items() {
+        let labels = |items: &[(usize, &str, &str)]| items.iter().map(|v| v.1).collect::<Vec<_>>();
+        assert_eq!(labels(&VIEW_BUTTONS), ["Change layout…"]);
+        assert_eq!(labels(&VIEW_TOP), [
+            "Folder tree\\tCtrl+Shift+E",
+            "Tabs in panes",
+            "Show hidden files\\tCtrl+H",
+            "Show file name extensions",
+            "Double-click empty space: parent folder",
+            "Bring LatLat to front from anywhere\\tWin+Alt+E",
+            "Bring LatLat to the desktop I'm using",
+            "Win+Alt+E brings LatLat to the monitor with the mouse",
+            "Add \\"Open in LatLat\\" to Explorer's right-click menu",
+            "Open folders in LatLat instead of Explorer",
+            "Colour theme",
+        ]);
+        assert_eq!(labels(&VIEW_THEME_SETTINGS), ["Light / dark theme", "Follow Windows light/dark"]);
+        assert_eq!(labels(&VIEW_THEME_PRESETS), ["Classic", "One Dark / One Light", "Nord", "Dracula"]);
+        assert_eq!(labels(&VIEW_END), ["Keyboard shortcuts\\tCtrl+/", "About LatLat"]);
+    }
+
     // Every view menu item is named in README.md / README.ko.md as "View > <its name>" / "보기 > <이름>",
     // word for word as on the menu, so a reader can find it there (and a renamed item can't leave the docs behind).
     #[test]
