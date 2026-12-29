@@ -778,7 +778,7 @@ mod tests {
                         assert_eq!((&p.btn[..3], p.num), (&no.btn[..3], no.num), "{ctx}");
                         if w >= s(272) {
                             assert_eq!((row(&p), fw >= s(48)), (row(&no), true), "nothing folds {ctx}");
-                            assert!(shown.len() == 9, "{ctx}");
+                            assert_eq!(shown.len(), if p.num.right > p.num.left { 9 } else { 8 }, "{ctx}");
                         }
                     }
                     // widening never hides what showed, nor folds the filter again
