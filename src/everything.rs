@@ -910,10 +910,13 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
         return None;
     }
     let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
-    let (ctrl, alt) = (down(VK_CONTROL), down(VK_MENU));
+    let (ctrl, shift, alt) = (down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU));
     let page = ev(|e| e.rows) as i32;
     match VIRTUAL_KEY(m.wParam.0 as u16) {
         VK_ESCAPE if inline => return None, // the pane's normal Escape action clears Filter and closes the view
+        VK_DOWN if inline && alt => return None, // keep the Filter's file-type menu
+        VK_F if inline && ctrl && shift => return None, // Ctrl+Shift+F switches back to the standalone search window
+        VK_F6 if inline => return None, // let F6 / Shift+F6 move focus out of the Filter
         VK_ESCAPE => ev_close(true),
         VK_RETURN => {
             app(|a| a.held = Some(VK_RETURN.0)); // its repeats must not open the file in the list after
