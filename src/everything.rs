@@ -561,6 +561,11 @@ pub(crate) unsafe fn ev_clear_inline(i: usize) {
     }
 }
 
+/// Whether the pane's file-list area is currently covered by the in-pane Everything results view.
+pub(crate) fn ev_inline_for_pane(pane: HWND) -> bool {
+    ev(|e| e.inline && e.pane == pane && !e.h.0.is_null())
+}
+
 // Reposition the embedded result view after its pane (or the Explorer area) is laid out.
 pub(crate) unsafe fn ev_layout_pane(pane: HWND, view: RECT) {
     let (h, inline, owner) = ev(|e| (e.h, e.inline, e.pane));
