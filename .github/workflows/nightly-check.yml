@@ -6,7 +6,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: ['main', 'ai-try/**']
+    branches: ['main', 'ai-try/**', 'latlat/**']
   pull_request:
     branches: ['main']
 jobs:
