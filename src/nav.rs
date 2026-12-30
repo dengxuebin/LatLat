@@ -1569,6 +1569,7 @@ pub(crate) unsafe fn set_empty_text(fv: &IFolderView2, spec: &str) {
 pub(crate) unsafe fn kind_menu(i: usize) {
     let (Some(h), Some(f)) = (app(|a| a.panes[i].as_ref().map(|p| p.hwnd)), pane_ctl(i, ID_FILTER)) else { return };
     let cur = text_of(f);
+    let everything = app(|a| a.s.filter_everything);
     // only an actual single selection: the focused item alone doesn't count
     let arr = view_of::<IFolderView2>(i).and_then(|fv| fv.GetSelection(false).ok()).filter(|a| a.GetCount().is_ok_and(|n| n == 1));
     let same = arr.and_then(|a| {
@@ -1586,7 +1587,7 @@ pub(crate) unsafe fn kind_menu(i: usize) {
         _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
     }
     for (k, (en, ko, spec)) in FILE_KINDS.iter().enumerate() {
-        let query = spec.replace(';', "|");
+        let query = if everything { spec.replace(';', "|") } else { spec.to_string() };
         let flags = if cur == query { MF_STRING | MF_CHECKED } else { MF_STRING };
         let shown = spec.split(';').take(2).collect::<Vec<_>>().join(", ");
         _ = AppendMenuW(menu, flags, k + 1, &HSTRING::from(format!("{}\t{shown}, …", tr(en, ko))));
@@ -1610,7 +1611,7 @@ pub(crate) unsafe fn kind_menu(i: usize) {
         _ => {}
     }
     let spec = match pick {
-        1..=6 => Some(FILE_KINDS[pick - 1].2.replace(';', "|")),
+        1..=6 => Some(if everything { FILE_KINDS[pick - 1].2.replace(';', "|") } else { FILE_KINDS[pick - 1].2.to_string() }),
         100 => same,
         101 => Some(String::new()),
         _ => None,
