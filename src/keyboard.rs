@@ -825,7 +825,7 @@ unsafe fn hint_targets(main: HWND, dpi: i32) -> Vec<(RECT, String, bool)> {
         let pg = pane_geo_of(h, dpi);
         let at = |r: RECT| RECT { left: r.left + pr.left, top: r.top + pr.top, right: r.right + pr.left, bottom: r.bottom + pr.top };
         let tip = |k: usize| tip_key(tr(PANE_TIPS[k].2 .0, PANE_TIPS[k].2 .1));
-        let field = crumb_field(pg.addr, dpi);
+        let field = crumb_field(pg.addr, pg.refresh, dpi);
         let wants = [
             (pg.num, (i < 9).then(|| format!("Ctrl+{}", i + 1)), false),
             (pg.btn[0], tip(0), false),
