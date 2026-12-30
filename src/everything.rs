@@ -982,7 +982,7 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
                 ev_context_menu(h, at);
             }
         }
-        VK_F10 if shift && row_active => {
+        VK_F10 if shift && (row_active || (inline && ev(|e| e.sel.is_some()))) => {
             let mut at = POINT::default();
             _ = GetCursorPos(&mut at);
             if inline {
