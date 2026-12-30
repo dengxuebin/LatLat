@@ -5014,10 +5014,10 @@ mod tests { tr("in", "안") }
         let table = [
             (Tab(2), Click::Left, TabAct::Pick(2)),
             (Tab(2), Click::Middle, TabAct::Close(2)),
-            (Tab(2), Click::Double, TabAct::Pick(2)),
+            (Tab(2), Click::Double, TabAct::Close(2)),
             (Close(1), Click::Left, TabAct::Close(1)),
             (Close(1), Click::Middle, TabAct::Close(1)),
-            (Close(1), Click::Double, TabAct::Pick(1)),
+            (Close(1), Click::Double, TabAct::Close(1)),
             (Plus, Click::Left, TabAct::New),
             (Plus, Click::Middle, TabAct::Nothing),
             (Plus, Click::Double, TabAct::New),
