@@ -1,0 +1,67 @@
+@echo off
+setlocal EnableExtensions
+chcp 65001 >nul
+title LatLat - GitHub Release
+
+set "REPO_URL=https://github.com/dengxuebin/LatLat.git"
+set "BRANCH=latlat/identity-migration"
+set "TAG=v0.1.0"
+set "VERSION="
+
+for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " "%~dp0Cargo.toml"') do set "VERSION=%%~V"
+if not defined VERSION (
+  echo [ERROR] Cannot read version from Cargo.toml.
+  goto :failed
+)
+if /i not "%TAG%"=="v%VERSION%" (
+  echo [ERROR] The package version is %VERSION%, but the release tag is %TAG%.
+  goto :failed
+)
+
+where git >nul 2>&1
+if errorlevel 1 (
+  echo [ERROR] Git for Windows is not installed or git.exe is not in PATH.
+  echo Install Git for Windows, then run this file again.
+  goto :failed
+)
+
+set "WORK=%TEMP%\LatLat-GitHub-Release-%RANDOM%-%RANDOM%"
+echo.
+echo LatLat %TAG% - publish to GitHub
+echo --------------------------------
+echo Branch: %BRANCH%
+echo Tag:    %TAG%
+echo.
+echo Cloning the already-tested GitHub branch...
+git clone --depth 1 --branch "%BRANCH%" "%REPO_URL%" "%WORK%"
+if errorlevel 1 goto :failed
+
+git -C "%WORK%" fetch --tags --quiet
+git -C "%WORK%" show-ref --verify --quiet "refs/tags/%TAG%"
+if not errorlevel 1 (
+  echo [ERROR] Tag %TAG% already exists. No files were changed and it was not overwritten.
+  goto :failed
+)
+
+echo Creating and pushing the release tag...
+git -C "%WORK%" tag -a "%TAG%" -m "LatLat %TAG%"
+if errorlevel 1 goto :failed
+git -C "%WORK%" push origin "refs/tags/%TAG%"
+if errorlevel 1 goto :failed
+
+echo.
+echo [SUCCESS] Release tag %TAG% has been pushed.
+echo GitHub Actions will now build and publish the official release ZIP and SHA256SUMS.txt.
+echo Open the Actions page to follow the release:
+start "" "https://github.com/dengxuebin/LatLat/actions"
+goto :done
+
+:failed
+echo.
+echo [FAILED] GitHub release was not published.
+echo Check the message above, your Git login, and repository write permission.
+:done
+if defined WORK if exist "%WORK%" rmdir /s /q "%WORK%" >nul 2>&1
+echo.
+pause
+endlocal

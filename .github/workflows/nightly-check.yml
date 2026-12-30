@@ -71,6 +71,36 @@ jobs:
           name: latlat-test
           path: latlat-test.exe
           retention-days: 3
+      - name: Create one-click GitHub release bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p publish/LatLat
+          git archive HEAD | tar -x -C publish/LatLat
+          cp target/x86_64-pc-windows-gnu/release/LatLat.exe publish/LatLat/LatLat.exe
+          cat > publish/LatLat/发布说明.txt <<'EOF'
+          LatLat GitHub 一键发布包
+
+          本包包含：
+          - LatLat.exe：本次 CI 构建并通过 UPX 自检的 Windows x64 程序
+          - 完整源码与 GitHub Actions 工作流
+          - 发布到 GitHub 的一键脚本：发布到GitHub正式版.cmd
+
+          使用方法：
+          1. 解压整个 ZIP。
+          2. 确认 Windows 已安装 Git for Windows，并且当前 Git 凭据有权写入 dengxuebin/LatLat。
+          3. 双击“发布到GitHub正式版.cmd”。
+          4. 脚本会基于已验证的 latlat/identity-migration 分支创建 v0.1.0 标签并推送。
+          5. GitHub Actions 会自动构建正式发布 ZIP 和 SHA256 校验文件，再创建 GitHub Release。
+
+          注意：脚本不会保存或要求输入 GitHub 密码；Git 的凭据管理器会处理登录。
+          EOF
+          (cd publish && zip -qr ../LatLat_GitHub_Publish.zip LatLat)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: latlat-github-publish-bundle
+          path: LatLat_GitHub_Publish.zip
+          retention-days: 3
   unit:
     needs: build
     runs-on: windows-latest
