@@ -191,13 +191,24 @@ pub(crate) fn ev_text(raw: &str, under: Option<&str>) -> Option<String> {
     })
 }
 
-/// The Filter field is always limited to its pane's current filesystem folder and descendants. The standalone
-/// toolbar popup searches the whole PC by default and uses its own only_here preference when Alt+O is toggled.
-pub(crate) fn ev_scoped_text(raw: &str, inline: bool, only_here: bool, current: &str) -> Option<String> {
-    if inline && !is_fs(current) {
-        return None; // a shell place such as This PC has no directory to scope to; never fall back to the whole PC
+/// Inline Filter uses Everything in both modes. Everything mode includes descendants; Current mode
+/// uses the parent's absolute path and returns direct children only. The standalone toolbar popup keeps
+/// its independent only_here preference (Alt+O).
+pub(crate) fn ev_scoped_text(raw: &str, inline: bool, only_here: bool, recursive_inline: bool, current: &str) -> Option<String> {
+    if inline {
+        if !is_fs(current) {
+            return None; // a shell place such as This PC has no directory to scope to; never fall back to the whole PC
+        }
+        let normalized = raw.trim().replace(';', "|");
+        if normalized.is_empty() {
+            return None;
+        }
+        if recursive_inline {
+            return ev_text(&normalized, Some(current));
+        }
+        return Some(format!("parent:\"{current}\" {normalized}"));
     }
-    ev_text(raw, (inline || only_here).then_some(current))
+    ev_text(raw, only_here.then_some(current))
 }
 
 // "C:" -> "C:\": Everything names a drive's root without the backslash, the shell wants it.
@@ -784,12 +795,12 @@ unsafe fn ev_send() {
     let raw = text_of(edit);
     // An embedded Filter search belongs to its pane even if another pane has since become active.
     let (inline, owner) = ev(|e| (e.inline, e.inline.then_some(e.pane)));
-    let (current, only_here) = app(|a| {
+    let (current, only_here, recursive_inline) = app(|a| {
         let i = owner.and_then(|h| a.panes.iter().position(|p| p.as_ref().is_some_and(|p| p.hwnd == h)))
             .unwrap_or(a.s.active);
-        (a.s.paths[i].clone(), a.s.ev_here)
+        (a.s.paths[i].clone(), a.s.ev_here, a.s.filter_mode == FILTER_MODE_EVERYTHING)
     });
-    let text = ev_scoped_text(&raw, inline, only_here, &current);
+    let text = ev_scoped_text(&raw, inline, only_here, recursive_inline, &current);
     let ipc = ev_window();
     let id = ev(|e| {
         e.query = raw.clone();
@@ -1776,12 +1787,15 @@ mod tests {
         assert_eq!(ev_text("x", Some(r"\\nas\share\a")).as_deref(), Some(r#""\\nas\share\a\" x"#));
         assert_eq!(ev_text("x", Some(THIS_PC)).as_deref(), Some("x")); // standalone popup: no filesystem path to limit to
 
-        // Filter and the toolbar popup have independent scope rules.
-        assert_eq!(ev_scoped_text("report", true, false, r"C:\Work").as_deref(), Some(r#""C:\Work\" report"#));
-        assert_eq!(ev_scoped_text("report", true, true, r"C:\Work").as_deref(), Some(r#""C:\Work\" report"#)); // Filter always scopes
-        assert_eq!(ev_scoped_text("report", false, false, r"C:\Work").as_deref(), Some("report")); // popup defaults to whole PC
-        assert_eq!(ev_scoped_text("report", false, true, r"C:\Work").as_deref(), Some(r#""C:\Work\" report"#)); // popup Alt+O
-        assert_eq!(ev_scoped_text("report", true, false, THIS_PC), None); // Filter must not fall back to whole PC on This PC
+        // Filter modes share Everything; Current mode uses parent: to exclude subfolders.
+        assert_eq!(ev_scoped_text("report", true, false, true, r"C:\Work").as_deref(), Some(r#""C:\Work\" report"#));
+        assert_eq!(ev_scoped_text("report", true, false, false, r"C:\Work").as_deref(), Some(r#"parent:"C:\Work" report"#));
+        assert_eq!(ev_scoped_text("*.mp4|*.mkv", true, false, false, r"C:\Media").as_deref(), Some(r#"parent:"C:\Media" *.mp4|*.mkv"#));
+        assert_eq!(ev_scoped_text("*.mp4;*.mkv", true, false, false, r"C:\Media").as_deref(), Some(r#"parent:"C:\Media" *.mp4|*.mkv"#));
+        assert_eq!(ev_scoped_text("*.mp4;*.mkv", true, false, true, r"C:\Media").as_deref(), Some(r#""C:\Media\" *.mp4|*.mkv"#));
+        assert_eq!(ev_scoped_text("report", false, false, true, r"C:\Work").as_deref(), Some("report"));
+        assert_eq!(ev_scoped_text("report", false, true, true, r"C:\Work").as_deref(), Some(r#""C:\Work\" report"#));
+        assert_eq!(ev_scoped_text("report", true, false, false, THIS_PC), None);
 
         let hit = |name: &str, dir: &str, folder| EvHit { name: name.into(), dir: dir.into(), folder, size: None, modified: None, icon: None };
         let file = hit("a.txt", r"C:\Work", false);
