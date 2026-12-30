@@ -1538,6 +1538,16 @@ pub(crate) unsafe fn set_filter_mode(i: usize, everything: bool) {
     ev_clear_inline_any();
     let panes = app(|a| a.panes.iter().enumerate().filter_map(|(k, p)| p.as_ref().map(|p| (k, p.hwnd))).collect::<Vec<_>>());
     for (k, pane) in panes {
+        // Both modes express alternatives with different separators: Everything uses |, the native
+        // PathMatchSpec filter uses ;. Translate the existing query so a mode switch keeps its meaning.
+        if let Some(edit) = pane_ctl(k, ID_FILTER) {
+            let raw = text_of(edit);
+            let converted = if everything { raw.replace(';', "|") } else { raw.replace('|', ";") };
+            if converted != raw {
+                _ = SetWindowTextW(edit, &HSTRING::from(converted.as_str()));
+                SendMessageW(edit, EM_SETSEL, Some(WPARAM(usize::MAX)), Some(LPARAM(-1)));
+            }
+        }
         _ = KillTimer(Some(pane), TIMER_FILTER);
         if everything {
             clear_native_filter(k);
