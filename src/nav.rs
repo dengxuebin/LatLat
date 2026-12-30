@@ -1495,7 +1495,8 @@ unsafe fn recent_files_menu(i: usize, h: HWND, x: i32, y: i32) {
 
 pub(crate) unsafe fn apply_filter(i: usize) {
     let Some(f) = pane_ctl(i, ID_FILTER) else { return };
-    let spec = filter_spec(&text_of(f));
+    let current_mode = app(|a| a.s.filter_mode == FILTER_MODE_CURRENT);
+    let spec = if current_mode { filter_spec(&text_of(f)) } else { String::new() };
     let changed = FILTERS.lock().map(|mut fl| std::mem::replace(&mut fl[i], spec.clone()) != spec).unwrap_or(false);
     if let (true, Some(fv)) = (changed, view_of::<IFolderView2>(i)) {
         set_empty_text(&fv, &spec); // before the refresh, so an emptied list shows the new words
@@ -1505,6 +1506,37 @@ pub(crate) unsafe fn apply_filter(i: usize) {
     }
     if let (true, Some(pane)) = (changed, app(|a| a.panes[i].as_ref().map(|p| p.hwnd))) {
         _ = InvalidateRect(Some(pane), None, false); // filter badge on/off
+    }
+}
+
+// Switch the app-wide Filter mode without changing any pane's query text.
+// Everything mode clears Shell filters and queries Everything for the active pane.
+// Current mode closes the inline results view and restores the Shell filter in every pane.
+pub(crate) unsafe fn set_filter_mode(mode: u8) {
+    if mode > FILTER_MODE_CURRENT {
+        return;
+    }
+    let (changed, count, active) = app(|a| {
+        if a.s.filter_mode == mode {
+            return (false, a.s.panes(), a.s.active);
+        }
+        a.s.filter_mode = mode;
+        (true, a.s.panes(), a.s.active)
+    });
+    if !changed {
+        return;
+    }
+    for i in 0..count {
+        if let Some(pane) = app(|a| a.panes.get(i).and_then(|p| p.as_ref().map(|p| p.hwnd))) {
+            _ = KillTimer(Some(pane), TIMER_FILTER);
+        }
+        ev_clear_inline(i);
+        apply_filter(i);
+    }
+    if mode == FILTER_MODE_EVERYTHING {
+        if pane_ctl(active, ID_FILTER).is_some_and(|f| !text_of(f).trim().is_empty()) {
+            open_ev_from_filter(active);
+        }
     }
 }
 
@@ -1559,8 +1591,7 @@ pub(crate) unsafe fn kind_menu(i: usize) {
         if s.trim().is_empty() {
             focus_view(i);
         } else {
-            _ = SetFocus(Some(f));
-            open_ev_from_filter(i);
+            _ = SetFocus(Some(f)); // EN_CHANGE's timer applies this kind in the selected Filter mode
         }
     } else {
         focus_view(i);
