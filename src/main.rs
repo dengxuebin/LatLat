@@ -1957,27 +1957,27 @@ mod tests {
         assert_eq!(bin_tip(false, Some((12, 5 << 30))), format!("Recycle Bin — 12 items · 5.0 GB · {en}"));
         assert_eq!(bin_tip(true, Some((12, 1536))), format!("휴지통 — 항목 12개 · 1.5 KB · {ko}"));
 
-        // pane top bar: number, back, fwd, up, address, ⇄, filter left to right, nothing overlapping, inside the plate
+        // pane top bar: number, back, fwd, up, Refresh, address, open-in, Filter, favourites; no overlap, inside the plate
         for (w, dpi) in [(800, 96), (320, 96), (1200, 144)] {
             let p = pane_geo(w, 500, dpi);
-            let row = [p.num, p.btn[0], p.btn[1], p.btn[2], p.addr, p.btn[3], p.filt, p.fav];
+            let row = [p.num, p.btn[0], p.btn[1], p.btn[2], p.refresh, p.addr, p.btn[3], p.filt, p.fav];
             assert!(row.windows(2).all(|x| x[0].right <= x[1].left), "{w}@{dpi}");
             assert!(p.num.right > p.num.left && p.fav.right <= w && p.view.top >= p.btn[0].bottom);
         }
         // the number only shows while the address edit keeps s(32), and then nothing in the bar is folded away;
-        // otherwise the bar starts at the edge, the address (if any is left) just after up
+        // otherwise the bar starts at the edge; address follows Refresh (or Up when Refresh is folded)
         for dpi in [96, 144] {
             let s = |v: i32| v * dpi / 96;
             for w in 60..=600 {
                 let p = pane_geo(w, 500, dpi);
                 if p.num.right > p.num.left {
-                    let row = [p.num, p.btn[0], p.btn[1], p.btn[2], p.addr, p.btn[3], p.filt, p.fav];
+                    let row = [p.num, p.btn[0], p.btn[1], p.btn[2], p.refresh, p.addr, p.btn[3], p.filt, p.fav];
                     assert!(row.windows(2).all(|x| x[0].right <= x[1].left), "{w}@{dpi}");
                     assert!(row.iter().all(|r| r.right > r.left), "{w}@{dpi}");
                     assert!((p.addr.right - s(6)) - (p.addr.left + s(8)) >= s(32), "{w}@{dpi}");
                 } else {
                     assert!(p.btn[0].left == s(4), "{w}@{dpi}");
-                    assert!(p.addr.right == p.addr.left || p.addr.left == p.btn[2].right + s(4), "{w}@{dpi}");
+                    assert!(p.addr.right == p.addr.left || p.addr.left == p.refresh.right + s(4), "{w}@{dpi}");
                 }
             }
         }
