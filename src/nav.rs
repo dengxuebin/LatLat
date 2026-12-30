@@ -1588,10 +1588,18 @@ pub(crate) unsafe fn kind_menu(i: usize) {
     };
     if let Some(s) = spec {
         _ = SetWindowTextW(f, &HSTRING::from(s.as_str()));
+        _ = KillTimer(Some(h), TIMER_FILTER); // apply now; SetWindowText may not send EN_CHANGE for an identical query
+        if app(|a| a.s.filter_mode) == FILTER_MODE_CURRENT {
+            apply_filter(i);
+        } else if s.trim().is_empty() {
+            ev_clear_inline(i);
+        } else {
+            open_ev_from_filter(i);
+        }
         if s.trim().is_empty() {
             focus_view(i);
         } else {
-            _ = SetFocus(Some(f)); // EN_CHANGE's timer applies this kind in the selected Filter mode
+            _ = SetFocus(Some(f));
         }
     } else {
         focus_view(i);
