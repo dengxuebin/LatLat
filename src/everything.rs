@@ -1611,13 +1611,11 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 ev_tip_hide();
                 let (x, y) = xy(lp);
                 if let Some(EvSpot::Row(j)) = ev_hit(&geo_now(), x, y) {
-                    let (k, inline) = ev(|e| (e.top + j, e.inline));
+                    let k = ev(|e| e.top + j);
                     if k < ev(|e| e.hits.len()) {
-                        if inline {
-                            ev_open(Some(k), wp.0 & MK_CONTROL.0 as usize != 0);
-                        } else {
-                            ev_activate(Some(k));
-                        }
+                        // Match the standalone Everything window: files use their registered Shell "open"
+                        // verb; folders open in this pane. Enter remains the separate "show in folder" action.
+                        ev_activate(Some(k));
                     }
                 }
             }
