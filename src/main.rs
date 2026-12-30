@@ -4995,8 +4995,8 @@ mod tests { tr("in", "안") }
                         assert_eq!(hit(x0, strip.bottom), None);
                         assert_eq!(hit(strip.left - 1, ym), None);
                         assert_eq!(tab_hit(RECT { bottom: strip.top, ..strip }, n, cur, x0, strip.top, dpi), None);
-                        // double click on another tab's end: the first press picks it, the second
-                        // lands on its fresh × and must not close it
+                        // double click on another tab's end: the first press selects it, and the second
+                        // lands on its fresh × and closes it
                         for (k, r) in tabs.iter().enumerate().filter(|(k, _)| *k != cur) {
                             let Some(c) = tab_close_rect(*r, dpi) else { continue };
                             let at = ((c.left + c.right) / 2, ym);
@@ -5004,7 +5004,7 @@ mod tests { tr("in", "안") }
                             assert_eq!(first, TabAct::Pick(k));
                             let now = tab_hit(strip, n, k, at.0, at.1, dpi).unwrap();
                             assert_eq!(now, Close(k));
-                            assert_eq!(tab_action(now, Click::Double), TabAct::Pick(k));
+                            assert_eq!(tab_action(now, Click::Double), TabAct::Close(k));
                         }
                     }
                 }
