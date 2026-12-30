@@ -557,7 +557,7 @@ pub(crate) unsafe fn open_ev_from_filter(i: usize) {
         return;
     };
     let tip_style = WS_POPUP | WINDOW_STYLE(0x01 | 0x02 | 0x10 | 0x20);
-    let tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, None, tip_style, 0, 0, 0, 0, Some(list), None, None, None).unwrap_or_default();
+    let tip = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, TOOLTIPS_CLASSW, None, tip_style, 0, 0, 0, 0, Some(list), None, None, None).unwrap_or_default();
     if !tip.0.is_null() {
         let ti = tip_tool(list, w!(""));
         SendMessageW(tip, TTM_ADDTOOLW, None, Some(LPARAM(&ti as *const _ as isize)));
@@ -693,7 +693,7 @@ unsafe fn open_ev_at(anchor: Option<HWND>, initial: Option<String>) {
     // opening the filter only let lower-integrity processes post fake result lists.
     // the row tooltip: full name, folder, size and date, shown as soon as the pointer is on a row
     let tip_style = WS_POPUP | WINDOW_STYLE(0x01 | 0x02 | 0x10 | 0x20); // TTS_ALWAYSTIP | TTS_NOPREFIX | TTS_NOANIMATE | TTS_NOFADE: at once
-    let tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, None, tip_style, 0, 0, 0, 0, Some(h), None, None, None).unwrap_or_default();
+    let tip = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, TOOLTIPS_CLASSW, None, tip_style, 0, 0, 0, 0, Some(h), None, None, None).unwrap_or_default();
     if !tip.0.is_null() {
         let ti = tip_tool(h, w!(""));
         SendMessageW(tip, TTM_ADDTOOLW, None, Some(LPARAM(&ti as *const _ as isize)));
@@ -744,9 +744,15 @@ pub(crate) fn ev_popup_up() -> bool {
 }
 
 pub(crate) unsafe fn ev_close(back: bool) {
-    let (h, prev, inline) = ev(|e| (e.h, e.prev, e.inline));
+    let (h, tip, prev, inline) = ev(|e| (e.h, e.tip, e.prev, e.inline));
     if h.0.is_null() {
         return;
+    }
+    // The tracked tooltip is a separate popup window. Destroy it explicitly before its owner:
+    // otherwise a visible tooltip can outlive the Everything window and remain on top of other apps.
+    if !tip.0.is_null() && IsWindow(Some(tip)).as_bool() {
+        _ = ShowWindow(tip, SW_HIDE);
+        _ = DestroyWindow(tip);
     }
     _ = DestroyWindow(h);
     if !back {
@@ -1426,6 +1432,7 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             }
             // a column border: drag to resize, double-click for the default widths
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if ev_border_at(&geo_now(), xy(lp).0, xy(lp).1, app(|a| a.dpi)).is_some() => {
+                ev_tip_hide();
                 let (x, y) = xy(lp);
                 let k = ev_border_at(&geo_now(), x, y, app(|a| a.dpi));
                 ev_tip_hide();
@@ -1444,6 +1451,7 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             }
             WM_CAPTURECHANGED => ev(|e| e.drag = None),
             WM_LBUTTONDOWN => {
+                ev_tip_hide();
                 let (x, y) = xy(lp);
                 match ev_hit(&geo_now(), x, y) {
                     Some(EvSpot::Scope) if !ev(|e| e.inline) => ev_toggle_scope(),
@@ -1470,6 +1478,7 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 }
             }
             WM_LBUTTONDBLCLK => {
+                ev_tip_hide();
                 let (x, y) = xy(lp);
                 if let Some(EvSpot::Row(j)) = ev_hit(&geo_now(), x, y) {
                     let (k, inline) = ev(|e| (e.top + j, e.inline));
@@ -1483,6 +1492,7 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 }
             }
             WM_RBUTTONUP => {
+                ev_tip_hide();
                 let (x, y) = xy(lp);
                 if let Some(EvSpot::Row(j)) = ev_hit(&geo_now(), x, y) {
                     let (k, inline, edit) = ev(|e| (e.top + j, e.inline, e.edit));
@@ -1508,12 +1518,19 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     _ = InvalidateRect(Some(h), None, false);
                 }
             }
-            WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE && !ev(|e| e.modal) => _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)),
+            WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE && !ev(|e| e.modal) => {
+                ev_tip_hide();
+                _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+            },
             WM_DESTROY => {
                 _ = KillTimer(Some(h), TIMER_EV_QUERY);
                 _ = KillTimer(Some(h), TIMER_EV_SAY);
                 // Both the Filter and standalone query edits use this subclass; only the standalone owns its a11y name.
-                let (edit, inline) = ev(|e| (e.edit, e.inline));
+                let (edit, inline, tip) = ev(|e| (e.edit, e.inline, e.tip));
+                if !tip.0.is_null() && IsWindow(Some(tip)).as_bool() {
+                    _ = ShowWindow(tip, SW_HIDE);
+                    _ = DestroyWindow(tip);
+                }
                 if !edit.0.is_null() {
                     _ = RemoveWindowSubclass(edit, Some(ev_filter_wheel_proc), EV_FILTER_SUBCLASS);
                     if !inline { a11y_clear(edit); }
