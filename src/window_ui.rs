@@ -709,7 +709,7 @@ pub(crate) extern "system" fn pane_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
             WM_TIMER if wp.0 == TIMER_LOAD => load_tick(h),
             WM_SIZE => layout_pane(h),
             WM_LBUTTONDBLCLK if pane_of(h).is_some_and(|i| on_strip(h, i, lp)) => {
-                // empty strip: a new tab; on a tab it is just a second click (it picks, never closes)
+                // Double-click a tab to close it; double-click '+' or blank strip to add a tab.
                 let (x, y) = ((lp.0 & 0xffff) as i16 as i32, (lp.0 >> 16 & 0xffff) as i16 as i32);
                 if let Some(i) = pane_of(h) {
                     tab_mouse(h, i, x, y, TabClick::Double);
