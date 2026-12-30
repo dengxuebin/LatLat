@@ -884,15 +884,7 @@ pub(crate) extern "system" fn pane_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
             WM_TIMER if wp.0 == TIMER_FILTER => {
                 _ = KillTimer(Some(h), TIMER_FILTER);
                 if let Some(i) = pane_of(h) {
-                    let empty = pane_ctl(i, ID_FILTER).is_none_or(|edit| text_of(edit).trim().is_empty());
-                    if app(|a| a.s.filter_mode) == FILTER_MODE_CURRENT {
-                        ev_clear_inline(i);
-                        apply_filter(i);
-                    } else if empty {
-                        ev_clear_inline(i);
-                    } else if ev_window().is_some() || ev_inline_for_pane(h) {
-                        open_ev_from_filter(i);
-                    }
+                    apply_filter(i);
                 }
             }
             // right-click on ← / →: recent folders; anywhere else as before
