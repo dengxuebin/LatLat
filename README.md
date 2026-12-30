@@ -103,10 +103,10 @@ The exe is not code-signed, so Windows SmartScreen may warn the first time: choo
 | Alt+↓ | Recent folders (all panes, newest first; right-click ← / → too) |
 | Ctrl+G | Go to a Windows folder in the active pane: Home, Desktop, Documents, Downloads, Pictures, Music, Videos, This PC, Recycle Bin, Temp, AppData, or Recent files: files other apps opened lately, shown selected in their folder (then its underlined letter, e.g. L for Downloads, F for Recent files; not Ctrl+Alt+G, the file dialog jump) |
 | Ctrl+L, Alt+D, F4 | Address bar: also `..` or a subfolder name, a file to open, or a command such as `cmd`, `wt`, `powershell` (runs in this pane's folder), or part of a recent or favourite folder's name |
-| Ctrl+F | Search only the current pane's folder and its subfolders with Everything (matches appear in the file-list area; click a result to select it, Space previews it without leaving the folder, Enter opens its folder; Everything syntax; independent of the whole-PC toolbar search) |
-| Alt+↓ (in the filter) | File types menu (or click the search field's icon) |
+| Ctrl+F | Search using Filter mode: Everything mode searches this folder and its subfolders with Everything; Current mode filters only this folder's file list |
+| Alt+↓ (in the filter) | Filter mode (Everything / Current) and file types menu (or click the search field's icon) |
 | F6 / Shift+F6 | Move between file list, address bar, filter, folder tree and the top toolbar (on the toolbar: ←/→ pick a button, Enter press it, Shift+F10 drive / Recycle Bin menu, Esc back to the list) |
-| Enter / Esc | In Filter: Enter opens the selected Everything result; Esc clears the query and returns to the file list. In the address bar: Enter goes; Esc cancels |
+| Enter / Esc | In Filter: Everything mode opens the selected Everything result; Current mode returns to the file list. Esc clears the query. In the address bar: Enter goes; Esc cancels |
 | Win+Alt+E | Bring LatLat to front from any app, ready to type in the active pane, from another virtual desktop too (again: minimize; View > Bring LatLat to front from anywhere turns it off) |
 | Ctrl+H | Show hidden files |
 | F3 / Space | Quick preview of the focused file: pictures, text and code, Markdown, CSV tables, Office / PDF / HTML / mail (files up to 10 MB), HWP / HWPX, ZIP contents, folders; anything else as a card of facts (arrows or the wheel: previous / next file without closing; on long text the wheel scrolls first and moves on past the end; PgUp / PgDn: scroll; Enter on an online-only cloud file: download it and preview; Esc: close, also while it is still opening) |
