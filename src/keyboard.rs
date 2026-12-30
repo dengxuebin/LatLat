@@ -275,7 +275,12 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
         KeyRoute::Help => open_help(),
         KeyRoute::AddrGo => go_edit(a),
         KeyRoute::FilterApply => {
-            open_ev_from_filter(a);
+            if app(|x| x.s.filter_everything) {
+                open_ev_from_filter(a);
+            } else {
+                apply_filter(a);
+                focus_view(a);
+            }
         }
         KeyRoute::AddrCancel => addr_reset(a, m.hwnd),
         KeyRoute::FilterClear => {
@@ -283,6 +288,7 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
             if let Some(pane) = app(|x| x.panes.get(a).and_then(|p| p.as_ref().map(|p| p.hwnd))) {
                 _ = KillTimer(Some(pane), TIMER_FILTER);
             }
+            apply_filter(a); // also clear the legacy native filter when the box is emptied
             ev_clear_inline(a);
             focus_view(a);
         }
