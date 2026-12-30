@@ -586,6 +586,13 @@ pub(crate) unsafe fn ev_clear_inline(i: usize) {
     }
 }
 
+// A mode change is app-wide; close the one embedded result surface without touching the standalone Everything popup.
+pub(crate) unsafe fn ev_clear_inline_any() {
+    if ev(|e| e.inline) {
+        ev_close(false);
+    }
+}
+
 /// Whether the pane's file-list area is currently covered by the in-pane Everything results view.
 pub(crate) fn ev_inline_for_pane(pane: HWND) -> bool {
     ev(|e| e.inline && e.pane == pane && !e.h.0.is_null())
