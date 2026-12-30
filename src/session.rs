@@ -41,6 +41,7 @@ pub(crate) struct Session {
     pub(crate) tab: Vec<usize>,        // per pane: current tab
     pub(crate) rn_presets: Vec<String>, // batch rename presets (rename_rules::preset_text), app-wide
     pub(crate) ev_here: bool,          // Everything search: only under the active pane's folder (off = whole PC), app-wide
+    pub(crate) filter_mode: u8,          // 0 Everything mode (current folder and descendants), 1 Current mode (this folder only)
     pub(crate) ev_cols: Option<[f64; 3]>, // Everything search: column borders dragged, as parts of the row width
     pub(crate) ev_sort: u32,           // Everything search: its sort code (1 name ascending ... 14 newest first), app-wide
     pub(crate) updates: bool,          // look for a newer release now and then (off = no network at all), app-wide
@@ -89,6 +90,7 @@ impl Default for Session {
             tab: vec![0; MAXP],
             rn_presets: Vec::new(),
             ev_here: false,
+            filter_mode: FILTER_MODE_EVERYTHING,
             ev_sort: 1,
             ev_cols: None,
             updates: true,
@@ -295,6 +297,7 @@ impl Session {
                 "tray" => s.tray = v.trim() == "1",
                 "tabs" => s.tabs_on = v.trim() == "1",
                 "ev_here" => s.ev_here = v.trim() == "1",
+                "filter_mode" => s.filter_mode = v.trim().parse::<u8>().ok().filter(|&m| m <= FILTER_MODE_CURRENT).unwrap_or(FILTER_MODE_EVERYTHING),
                 "ev_sort" => s.ev_sort = ev_sort_ok(v.trim().parse().unwrap_or(1)),
                 "ev_cols" => s.ev_cols = ev_cols_parse(v),
                 "update_check" => s.updates = v.trim() != "0",
@@ -383,7 +386,7 @@ impl Session {
         o += &format!("follow_monitor={}\n", self.to_mouse as u8);
         o += &format!("tray={}\n", self.tray as u8);
         o += &format!("tabs={}\n", self.tabs_on as u8);
-        o += &format!("ev_here={}\nev_sort={}\nupdate_check={}\n", self.ev_here as u8, self.ev_sort, self.updates as u8);
+        o += &format!("ev_here={}\nfilter_mode={}\nev_sort={}\nupdate_check={}\n", self.ev_here as u8, self.filter_mode, self.ev_sort, self.updates as u8);
         if let Some(c) = self.ev_cols {
             o += &format!("ev_cols={:.4},{:.4},{:.4}\n", c[0], c[1], c[2]);
         }
@@ -1253,6 +1256,7 @@ mod tests {
             tab: slots(0, &[(4, 1)]),
             rn_presets: strs(&[PRESET]),
             ev_here: true,
+            filter_mode: FILTER_MODE_CURRENT,
             ev_cols: Some([0.25, 0.5, 0.75]),
             ev_sort: 13,
             updates: false,
@@ -1302,6 +1306,7 @@ mod tests {
             "tray=1",
             "tabs=1",
             "ev_here=1",
+            "filter_mode=1",
             "ev_sort=13",
             "update_check=0",
             "ev_cols=0.2500,0.5000,0.7500",
@@ -1351,6 +1356,7 @@ mod tests {
             "tray=0",
             "tabs=1",
             "ev_here=0",
+            "filter_mode=0",
             "ev_sort=1",
             "update_check=1",
             "key_tips=1",
@@ -1574,7 +1580,8 @@ mod tests {
 
     #[test]
     fn take_layout_boundary() {
-        let b = every();
+        let mut b = every();
+        b.filter_mode = FILTER_MODE_EVERYTHING; // named layouts do not replace the app-wide Filter mode
         let a = Session {
             win: Some([1, 2, 3, 4, 0]),
             places: vec![("0,0,800,600".into(), [5, 6, 7, 8, 1])],
@@ -1613,6 +1620,7 @@ mod tests {
             tab: slots(0, &[(0, 0)]),
             rn_presets: strs(&["p|1"]),
             ev_here: false,
+            filter_mode: FILTER_MODE_CURRENT,
             ev_cols: Some([0.125, 0.25, 0.5]),
             ev_sort: 5,
             updates: true,
