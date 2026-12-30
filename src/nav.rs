@@ -1493,25 +1493,32 @@ unsafe fn recent_files_menu(i: usize, h: HWND, x: i32, y: i32) {
     }
 }
 
-pub(crate) unsafe fn apply_filter(i: usize) {
-    let Some(f) = pane_ctl(i, ID_FILTER) else { return };
-    let current_mode = app(|a| a.s.filter_mode == FILTER_MODE_CURRENT);
-    let spec = if current_mode { filter_spec(&text_of(f)) } else { String::new() };
+unsafe fn set_native_filter(i: usize, spec: String) {
     let changed = FILTERS.lock().map(|mut fl| std::mem::replace(&mut fl[i], spec.clone()) != spec).unwrap_or(false);
     if let (true, Some(fv)) = (changed, view_of::<IFolderView2>(i)) {
-        set_empty_text(&fv, &spec); // before the refresh, so an emptied list shows the new words
+        set_empty_text(&fv, &spec);
     }
     if let (true, Some(sv)) = (changed, view_of::<IShellView>(i)) {
-        _ = sv.Refresh(); // re-enumerates, asking IncludeObject again
+        _ = sv.Refresh();
     }
     if let (true, Some(pane)) = (changed, app(|a| a.panes[i].as_ref().map(|p| p.hwnd))) {
-        _ = InvalidateRect(Some(pane), None, false); // filter badge on/off
+        _ = InvalidateRect(Some(pane), None, false);
     }
 }
 
-// Switch the app-wide Filter mode without changing any pane's query text.
-// Everything mode clears Shell filters and queries Everything for the active pane.
-// Current mode closes the inline results view and restores the Shell filter in every pane.
+// Both modes now use Everything. The mode only changes the scope added by ev_scoped_text.
+pub(crate) unsafe fn apply_filter(i: usize) {
+    let Some(f) = pane_ctl(i, ID_FILTER) else { return };
+    set_native_filter(i, String::new());
+    if text_of(f).trim().is_empty() {
+        ev_clear_inline(i);
+    } else {
+        open_ev_from_filter(i);
+    }
+}
+
+// Switch the app-wide Filter scope without changing query meaning or leaving native filters active.
+// The inline Everything result surface belongs to the active pane; other panes refresh on the next edit.
 pub(crate) unsafe fn set_filter_mode(mode: u8) {
     if mode > FILTER_MODE_CURRENT {
         return;
@@ -1531,12 +1538,10 @@ pub(crate) unsafe fn set_filter_mode(mode: u8) {
             _ = KillTimer(Some(pane), TIMER_FILTER);
         }
         ev_clear_inline(i);
-        apply_filter(i);
+        set_native_filter(i, String::new());
     }
-    if mode == FILTER_MODE_EVERYTHING {
-        if pane_ctl(active, ID_FILTER).is_some_and(|f| !text_of(f).trim().is_empty()) {
-            open_ev_from_filter(active);
-        }
+    if pane_ctl(active, ID_FILTER).is_some_and(|f| !text_of(f).trim().is_empty()) {
+        open_ev_from_filter(active);
     }
 }
 
@@ -1552,7 +1557,7 @@ pub(crate) unsafe fn set_empty_text(fv: &IFolderView2, spec: &str) {
 // Filter icon or Alt+↓ in the filter: show only one kind of file (folders stay), like Explorer's search "Kind".
 pub(crate) unsafe fn kind_menu(i: usize) {
     let (Some(h), Some(f)) = (app(|a| a.panes[i].as_ref().map(|p| p.hwnd)), pane_ctl(i, ID_FILTER)) else { return };
-    let cur = text_of(f);
+    let cur = text_of(f).replace(';', "|");
     // only an actual single selection: the focused item alone doesn't count
     let arr = view_of::<IFolderView2>(i).and_then(|fv| fv.GetSelection(false).ok()).filter(|a| a.GetCount().is_ok_and(|n| n == 1));
     let same = arr.and_then(|a| {
@@ -1582,20 +1587,14 @@ pub(crate) unsafe fn kind_menu(i: usize) {
     _ = DestroyMenu(menu);
     let spec = match pick {
         1..=6 => Some(FILE_KINDS[pick - 1].2.replace(';', "|")),
-        100 => same,
+        100 => same.map(|s| s.replace(';', "|")),
         101 => Some(String::new()),
         _ => None,
     };
     if let Some(s) = spec {
         _ = SetWindowTextW(f, &HSTRING::from(s.as_str()));
         _ = KillTimer(Some(h), TIMER_FILTER); // apply now; SetWindowText may not send EN_CHANGE for an identical query
-        if app(|a| a.s.filter_mode) == FILTER_MODE_CURRENT {
-            apply_filter(i);
-        } else if s.trim().is_empty() {
-            ev_clear_inline(i);
-        } else {
-            open_ev_from_filter(i);
-        }
+        apply_filter(i);
         if s.trim().is_empty() {
             focus_view(i);
         } else {
