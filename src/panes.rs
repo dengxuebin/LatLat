@@ -20,7 +20,7 @@ pub(crate) const PANE_TIPS: [(i32, (&str, &str), (&str, &str)); 6] = [
     (ID_OPEN_IN, ("Open in another pane", "다른 패널에서 열기"), ("Open in / copy or move to / swap with another pane  (Ctrl+M)", "다른 패널에서 열기 / 복사·이동 / 자리 바꾸기  (Ctrl+M)")),
     (ID_FAV, ("Favourite", "즐겨찾기"), ("Add to favourites (filled star: remove)  (Ctrl+Shift+B)", "즐겨찾기에 추가 (채워진 별: 빼기)  (Ctrl+Shift+B)")),
 ];
-pub(crate) const FILTER_TIP: (&str, &str) = ("Search this folder with Everything (Ctrl+F) · icon or Alt+↓: file types", "현재 폴더를 Everything으로 검색 (Ctrl+F) · 아이콘 또는 Alt+↓: 파일 종류");
+pub(crate) const FILTER_TIP: (&str, &str) = ("Filter (Ctrl+F) · Alt+↓: file types and Filter mode", "필터 (Ctrl+F) · Alt+↓: 파일 종류 및 필터 모드");
 
 pub(crate) unsafe fn create_pane(i: usize) -> Result<Pane> {
     let (main, font) = app(|a| (a.main, a.font));
