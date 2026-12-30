@@ -5,18 +5,16 @@ title LatLat - GitHub Release
 
 set "REPO_URL=https://github.com/dengxuebin/LatLat.git"
 set "BRANCH=latlat/identity-migration"
-set "TAG=v0.1.0"
+set "TAG="
 set "VERSION="
 
-for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " "%~dp0Cargo.toml"') do set "VERSION=%%~V"
+rem Cargo.toml puts [package].version before dependency versions. Keep only the first match.
+for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " "%~dp0Cargo.toml"') do if not defined VERSION set "VERSION=%%~V"
 if not defined VERSION (
-  echo [ERROR] Cannot read version from Cargo.toml.
+  echo [ERROR] Cannot read the package version from Cargo.toml.
   goto :failed
 )
-if /i not "%TAG%"=="v%VERSION%" (
-  echo [ERROR] The package version is %VERSION%, but the release tag is %TAG%.
-  goto :failed
-)
+set "TAG=v%VERSION%"
 
 where git >nul 2>&1
 if errorlevel 1 (
@@ -31,6 +29,7 @@ echo LatLat %TAG% - publish to GitHub
 echo --------------------------------
 echo Branch: %BRANCH%
 echo Tag:    %TAG%
+echo Package version: %VERSION%
 echo.
 echo Cloning the already-tested GitHub branch...
 git clone --depth 1 --branch "%BRANCH%" "%REPO_URL%" "%WORK%"
