@@ -41,7 +41,7 @@ pub(crate) struct Session {
     pub(crate) tab: Vec<usize>,        // per pane: current tab
     pub(crate) rn_presets: Vec<String>, // batch rename presets (rename_rules::preset_text), app-wide
     pub(crate) ev_here: bool,          // Everything search: only under the active pane's folder (off = whole PC), app-wide
-    pub(crate) filter_mode: u8,          // 0 Everything mode (current folder and descendants), 1 Current mode (this folder only)
+    pub(crate) filter_mode: u8,          // 0 Everything mode (current folder and descendants), 1 Current mode (direct children only; no subfolders)
     pub(crate) ev_cols: Option<[f64; 3]>, // Everything search: column borders dragged, as parts of the row width
     pub(crate) ev_sort: u32,           // Everything search: its sort code (1 name ascending ... 14 newest first), app-wide
     pub(crate) updates: bool,          // look for a newer release now and then (off = no network at all), app-wide
