@@ -480,8 +480,8 @@ Num*\tInvert the selection\n\
 Num/\tRestore the earlier selection in this folder: the items selected before a stray click, Esc or a trip to another folder (again: back to the one before; also T in the ⇄ menu)\n\
 Shift+F2\tCompare with another pane's folder: the files only on one side or newer there are selected in both panes (by name, size and date modified; then Ctrl+M, C copies them; also I in the ⇄ menu)\n\
 Insert\tSelect or deselect the focused item and move to the next (hold to mark several in a row)\n\
-Ctrl+F\tSearch this folder and its subfolders with Everything (matches appear in the file-list area; Everything syntax)\n\\
-Alt+↓ in the filter\tFile types: pictures, videos, documents ... (or click the filter's icon)\n\\
+Ctrl+F\tUse the selected Filter mode: Everything mode searches this folder and its subfolders with Everything; Current mode filters only this folder\n\\
+Alt+↓ in the filter\tFilter mode (Everything / Current) and file types (or click the filter's icon)\n\\
 Ctrl+Shift+F\tSearch the whole PC with Everything by default, in its own popup (Alt+O limits this popup to the active folder): ↑/↓ choose, Enter shows the item in the active pane, Ctrl+Enter opens a folder\n\\
 Ctrl+T / Ctrl+W\tNew tab (same folder) / close tab, with tabs on (View menu)\n\
 Ctrl+K\tDuplicate the current tab\n\
@@ -496,9 +496,9 @@ Shift+F7\tNew text file (named, selected and ready to rename)\n\
 Ctrl+F7\tMove the selected items into a new folder named after them, ready to rename (Ctrl+Z moves them back)\n\
 Shift+F5\tCopy the selected items next to them with the date and time added: Report.docx → Report (2026-11-27 14.30).docx (Ctrl+Z removes the copies)\n\
 F6 / Shift+F6\tMove between file list, address bar, filter, folder tree and the top toolbar (on the toolbar: ←/→ pick, Enter press, Shift+F10 drive / Recycle Bin menu, Esc back to the list)\n\
-Enter / Esc\tAddress bar: go / cancel; Filter: open the selected Everything result / clear the query and return to the file list\n\
+Enter / Esc\tAddress bar: go / cancel; Filter: Everything mode opens the selected result, Current mode returns to the file list; Esc clears the query\n\
 Ctrl+H\tShow hidden files\n\
-F3, Space\tQuick preview of the focused file; in Filter's Everything results, click a result to select it and Space previews it without leaving this folder (Enter opens its folder): pictures, text and code, Markdown, CSV tables, Office / PDF / HTML / mail (files up to 10 MB), HWP / HWPX, ZIP contents, folders; anything else as a card of facts (arrows or the wheel: previous / next file without closing; on long text the wheel scrolls first and moves on past the end; PgUp / PgDn: scroll; Enter on an online-only cloud file: download it and preview; Esc: close, also while it is still opening)\n\
+F3, Space\tQuick preview of the focused file; in Filter's Everything mode results, click a result to select it and Space previews it without leaving this folder (Enter opens its folder): pictures, text and code, Markdown, CSV tables, Office / PDF / HTML / mail (files up to 10 MB), HWP / HWPX, ZIP contents, folders; anything else as a card of facts (arrows or the wheel: previous / next file without closing; on long text the wheel scrolls first and moves on past the end; PgUp / PgDn: scroll; Enter on an online-only cloud file: download it and preview; Esc: close, also while it is still opening)\n\
 Del / Shift+Del, F2\tIn the preview: the file shown to the Recycle Bin / deleted for good (Windows asks as in Explorer; the preview moves on to the next file), or renamed in its header (Enter / Esc)\n\
 Ctrl+wheel, Ctrl+= / Ctrl+- / Ctrl+0\tIn the preview: zoom a picture or PDF in / out (the wheel zooms on the cursor) / back to fit; zoomed in, drag it or its scrollbars to move around\n\
 Ctrl+V\tWith a copied picture (screenshot, browser image): save it here as a PNG file; with copied text: save it as a text file named after its first line, ready to rename\n\
@@ -554,8 +554,8 @@ Num*\t선택 반전\n\
 Num/\t이 폴더의 이전 선택 되살리기: 잘못 누른 클릭·Esc·다른 폴더에 다녀오기 전에 골라 둔 항목 (다시 누르면 그 전 선택으로, ⇄ 메뉴 T도 같음)\n\
 Shift+F2\t다른 패널 폴더와 비교: 한쪽에만 있거나 더 새 파일을 양쪽 패널에서 선택 (이름·크기·수정한 날짜 기준, 이어서 Ctrl+M, C로 복사, ⇄ 메뉴 I도 같음)\n\
 Insert\t포커스한 항목 선택·해제 후 다음 항목으로 (누르고 있으면 연달아 선택)\n\
-Ctrl+F\t현재 폴더와 하위 폴더를 Everything으로 검색 (결과는 현재 패널 파일 목록 자리에 표시; Everything 검색 문법 사용)\n\\
-필터 칸에서 Alt+↓\t파일 종류: 사진·동영상·문서 … (필터 칸 아이콘 클릭도 가능)\n\\
+Ctrl+F\t선택한 Filter mode에 따라 검색: Everything 모드는 현재 폴더와 하위 폴더를 검색, Current 모드는 현재 폴더의 파일 목록만 필터링\n\\
+필터 칸에서 Alt+↓\tFilter mode(Everything / Current) 및 파일 종류 (필터 칸 아이콘 클릭도 가능)\n\\
 Ctrl+Shift+F\tEverything으로 PC 전체 검색 (기본값, 별도 창; Alt+O는 이 창의 검색 범위를 현재 폴더로 제한): ↑/↓ 결과 선택, Enter 해당 폴더에서 표시, Ctrl+Enter 폴더 열기\n\\
 Ctrl+T / Ctrl+W\t새 탭(같은 폴더) / 탭 닫기, 탭을 켰을 때 (보기 메뉴)\n\
 Ctrl+K\t지금 탭 복제\n\
@@ -570,9 +570,9 @@ Shift+F7\t새 텍스트 파일 (이름 짓기 바로 시작)\n\
 Ctrl+F7\t선택한 항목을 공통 이름의 새 폴더로 묶고 이름 짓기 바로 시작 (Ctrl+Z로 이동 되돌리기)\n\
 Shift+F5\t선택한 항목 옆에 날짜·시각을 붙인 사본 만들기: 보고서.docx → 보고서 (2026-11-27 14.30).docx (Ctrl+Z로 사본 지우기)\n\
 F6 / Shift+F6\t파일 목록·주소창·필터·폴더 트리·상단 도구줄 사이 이동 (도구줄에서 ←/→ 고르기, Enter 누르기, Shift+F10 드라이브·휴지통 메뉴, Esc 목록으로)\n\
-Enter / Esc\t주소창: 이동 / 취소; Filter: 고른 Everything 결과 열기 / 검색어를 지우고 파일 목록으로 돌아가기\n\
+Enter / Esc\t주소창: 이동 / 취소; Filter: Everything 모드는 선택한 결과 열기, Current 모드는 파일 목록으로 이동; Esc는 검색어 지우기\n\
 Ctrl+H\t숨김 파일 표시\n\
-F3, Space\t포커스한 파일 빠른 미리보기. Filter의 Everything 결과에서는 항목을 클릭해 선택한 뒤 Space로 현재 폴더를 벗어나지 않고 미리보기 (Enter는 해당 폴더로 이동): 사진, 텍스트·코드, 마크다운, CSV 표, Office·PDF·HTML·메일(10 MB까지), HWP·HWPX, ZIP 목록, 폴더. 나머지는 정보 카드 (방향키·휠: 닫지 않고 이전·다음 파일, 긴 텍스트에서는 휠이 먼저 스크롤하고 끝에서 넘어감, PgUp/PgDn: 스크롤, 온라인 전용 클라우드 파일에서 Enter: 내려받아 미리보기, Esc: 닫기, 여는 중에도 바로)\n\
+F3, Space\t포커스한 파일 빠른 미리보기. Filter의 Everything 모드 결과에서는 항목을 클릭해 선택한 뒤 Space로 현재 폴더를 벗어나지 않고 미리보기 (Enter는 해당 폴더로 이동): 사진, 텍스트·코드, 마크다운, CSV 표, Office·PDF·HTML·메일(10 MB까지), HWP·HWPX, ZIP 목록, 폴더. 나머지는 정보 카드 (방향키·휠: 닫지 않고 이전·다음 파일, 긴 텍스트에서는 휠이 먼저 스크롤하고 끝에서 넘어감, PgUp/PgDn: 스크롤, 온라인 전용 클라우드 파일에서 Enter: 내려받아 미리보기, Esc: 닫기, 여는 중에도 바로)\n\
 Del / Shift+Del, F2\t미리보기에서: 보고 있는 파일을 휴지통으로 / 완전히 삭제 (탐색기처럼 Windows가 확인, 미리보기는 다음 파일로), 또는 머리줄에서 이름 바꾸기 (Enter / Esc)\n\
 Ctrl+휠, Ctrl+= / Ctrl+- / Ctrl+0\t미리보기에서: 사진·PDF 확대 / 축소 (휠은 커서 위치 기준) / 화면에 맞춤, 확대한 상태에서는 끌거나 스크롤바로 이동\n\
 Ctrl+V\t복사한 그림(스크린샷, 브라우저 이미지)이 있으면 이 폴더에 PNG 파일로 저장, 복사한 글은 텍스트 파일로 저장(첫 줄이 이름, 바로 이름 바꾸기)\n\
