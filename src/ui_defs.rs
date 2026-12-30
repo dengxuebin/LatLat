@@ -485,7 +485,7 @@ Num*\tInvert the selection\n\
 Num/\tRestore the earlier selection in this folder: the items selected before a stray click, Esc or a trip to another folder (again: back to the one before; also T in the ⇄ menu)\n\
 Shift+F2\tCompare with another pane's folder: the files only on one side or newer there are selected in both panes (by name, size and date modified; then Ctrl+M, C copies them; also I in the ⇄ menu)\n\
 Insert\tSelect or deselect the focused item and move to the next (hold to mark several in a row)\n\
-Ctrl+F\tSearch this folder and its subfolders with Everything (matches appear in the file-list area; Everything syntax)\n\\
+Ctrl+F\tSearch with Everything: Everything mode includes this folder and subfolders; Current mode searches only direct children (no subfolders)\n\\
 Alt+↓ in the filter\tFile types: pictures, videos, documents ... (or click the filter's icon)\n\\
 Ctrl+Shift+F\tSearch the whole PC with Everything by default, in its own popup (Alt+O limits this popup to the active folder): ↑/↓ choose, Enter shows the item in the active pane, Ctrl+Enter opens a folder\n\\
 Ctrl+T / Ctrl+W\tNew tab (same folder) / close tab, with tabs on (View menu)\n\
@@ -559,7 +559,7 @@ Num*\t선택 반전\n\
 Num/\t이 폴더의 이전 선택 되살리기: 잘못 누른 클릭·Esc·다른 폴더에 다녀오기 전에 골라 둔 항목 (다시 누르면 그 전 선택으로, ⇄ 메뉴 T도 같음)\n\
 Shift+F2\t다른 패널 폴더와 비교: 한쪽에만 있거나 더 새 파일을 양쪽 패널에서 선택 (이름·크기·수정한 날짜 기준, 이어서 Ctrl+M, C로 복사, ⇄ 메뉴 I도 같음)\n\
 Insert\t포커스한 항목 선택·해제 후 다음 항목으로 (누르고 있으면 연달아 선택)\n\
-Ctrl+F\t현재 폴더와 하위 폴더를 Everything으로 검색 (결과는 현재 패널 파일 목록 자리에 표시; Everything 검색 문법 사용)\n\\
+Ctrl+F\tEverything 검색: Everything 모드는 현재 폴더와 하위 폴더, Current 모드는 현재 폴더 바로 아래 항목만 검색 (하위 폴더 제외)\n\\
 필터 칸에서 Alt+↓\t파일 종류: 사진·동영상·문서 … (필터 칸 아이콘 클릭도 가능)\n\\
 Ctrl+Shift+F\tEverything으로 PC 전체 검색 (기본값, 별도 창; Alt+O는 이 창의 검색 범위를 현재 폴더로 제한): ↑/↓ 결과 선택, Enter 해당 폴더에서 표시, Ctrl+Enter 폴더 열기\n\\
 Ctrl+T / Ctrl+W\t새 탭(같은 폴더) / 탭 닫기, 탭을 켰을 때 (보기 메뉴)\n\
