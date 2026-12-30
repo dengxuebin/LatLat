@@ -31,6 +31,10 @@ const EV_RH: i32 = 26; // row height at 96 dpi
 const TIMER_EV_QUERY: usize = 3201; // on the popup: a short pause in typing before asking
 pub(crate) const TIMER_EV_SELECT: usize = 3202; // on the main window: select the result once its folder shows
 const TIMER_EV_SAY: usize = 3203; // on the popup: the answer is read out once typing and answers settle
+const EV_MENU_OPEN: usize = 1;
+const EV_MENU_DELETE: usize = 2;
+const EV_MENU_PERMANENT: usize = 3;
+const EV_MENU_FOLDER: usize = 4;
 
 pub(crate) static EV_ON: AtomicBool = AtomicBool::new(false); // the toolbar button is shown
 
@@ -79,6 +83,8 @@ pub(crate) struct EvState {
     wheel: i32, // wheel delta short of a notch (touchpads send less than 120)
     said: String,    // last words sent to a screen reader, not sent twice in a row
     scope_new: bool, // Alt+O just turned "only under this folder" on/off: said before the next answer
+    row_active: bool, // standalone popup: Delete acts on the chosen row only after a row click / arrow selection
+    modal: bool,      // shell confirmation / context menu temporarily owns activation
 }
 
 thread_local! {
@@ -551,7 +557,7 @@ pub(crate) unsafe fn open_ev_from_filter(i: usize) {
         return;
     };
     let tip_style = WS_POPUP | WINDOW_STYLE(0x01 | 0x02 | 0x10 | 0x20);
-    let tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, None, tip_style, 0, 0, 0, 0, Some(list), None, None, None).unwrap_or_default();
+    let tip = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, TOOLTIPS_CLASSW, None, tip_style, 0, 0, 0, 0, Some(list), None, None, None).unwrap_or_default();
     if !tip.0.is_null() {
         let ti = tip_tool(list, w!(""));
         SendMessageW(tip, TTM_ADDTOOLW, None, Some(LPARAM(&ti as *const _ as isize)));
@@ -614,6 +620,9 @@ const EV_FILTER_SUBCLASS: usize = 0xE771;
 // The Filter edit keeps keyboard focus while results are embedded below it. Forward wheel input
 // over that area to the result surface instead of letting the single-line edit consume it.
 unsafe extern "system" fn ev_filter_wheel_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
+    if msg == WM_LBUTTONDOWN {
+        ev(|e| if !e.inline && e.edit == h { e.row_active = false; });
+    }
     if msg == WM_MOUSEWHEEL {
         let target = ev(|e| if e.inline && e.edit == h { e.h } else { HWND::default() });
         if !target.0.is_null() {
@@ -684,7 +693,7 @@ unsafe fn open_ev_at(anchor: Option<HWND>, initial: Option<String>) {
     // opening the filter only let lower-integrity processes post fake result lists.
     // the row tooltip: full name, folder, size and date, shown as soon as the pointer is on a row
     let tip_style = WS_POPUP | WINDOW_STYLE(0x01 | 0x02 | 0x10 | 0x20); // TTS_ALWAYSTIP | TTS_NOPREFIX | TTS_NOANIMATE | TTS_NOFADE: at once
-    let tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, None, tip_style, 0, 0, 0, 0, Some(h), None, None, None).unwrap_or_default();
+    let tip = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, TOOLTIPS_CLASSW, None, tip_style, 0, 0, 0, 0, Some(h), None, None, None).unwrap_or_default();
     if !tip.0.is_null() {
         let ti = tip_tool(h, w!(""));
         SendMessageW(tip, TTM_ADDTOOLW, None, Some(LPARAM(&ti as *const _ as isize)));
@@ -698,14 +707,16 @@ unsafe fn open_ev_at(anchor: Option<HWND>, initial: Option<String>) {
     a11y_desc(
         edit,
         Some(tr(
-            "↑/↓ choose a result · Enter show it in its folder · Ctrl+Enter open the folder · Alt+O only under this folder · Esc close",
-            "↑/↓ 결과 고르기 · Enter 그 폴더에서 보기 · Ctrl+Enter 폴더 안으로 · Alt+O 이 폴더 아래에서만 · Esc 닫기",
+            "↑/↓ choose a result · Enter show it in its folder · Ctrl+Enter open the folder · click a row then Delete to Recycle Bin / Shift+Delete permanently · right-click for actions · Alt+O only under this folder · Esc close",
+            "↑/↓ 결과 고르기 · Enter 해당 폴더에서 보기 · Ctrl+Enter 폴더 열기 · 행을 클릭한 뒤 Delete 휴지통 / Shift+Delete 영구 삭제 · 우클릭 동작 메뉴 · Alt+O 이 폴더 아래에서만 · Esc 닫기",
         )),
     );
     let from_filter = initial.is_some();
     let search = initial.unwrap_or(last);
+    _ = SetWindowSubclass(edit, Some(ev_filter_wheel_proc), EV_FILTER_SUBCLASS, 0);
     ev(|e| {
         (e.h, e.edit, e.prev, e.hits, e.total, e.sel, e.top, e.hot) = (h, edit, prev, Vec::new(), 0, None, 0, None);
+        (e.row_active, e.modal) = (false, false);
         e.wheel = 0;
         (e.said, e.scope_new) = (String::new(), false);
         (e.tip, e.tip_row, e.drag) = (tip, None, None);
@@ -733,9 +744,15 @@ pub(crate) fn ev_popup_up() -> bool {
 }
 
 pub(crate) unsafe fn ev_close(back: bool) {
-    let (h, prev, inline) = ev(|e| (e.h, e.prev, e.inline));
+    let (h, tip, prev, inline) = ev(|e| (e.h, e.tip, e.prev, e.inline));
     if h.0.is_null() {
         return;
+    }
+    // The tracked tooltip is a separate popup window. Destroy it explicitly before its owner:
+    // otherwise a visible tooltip can outlive the Everything window and remain on top of other apps.
+    if !tip.0.is_null() && IsWindow(Some(tip)).as_bool() {
+        _ = ShowWindow(tip, SW_HIDE);
+        _ = DestroyWindow(tip);
     }
     _ = DestroyWindow(h);
     if !back {
@@ -781,6 +798,7 @@ unsafe fn ev_send() {
         e.said.clear(); // a new answer is read even when it says what the last one said
         e.gen = e.gen.wrapping_add(1);
         (e.hits, e.total, e.sel, e.top, e.failed) = (Vec::new(), 0, None, 0, false);
+        e.row_active = false;
         e.waiting = text.is_some();
         REPLY_BASE.wrapping_add(e.gen)
     });
@@ -896,6 +914,9 @@ unsafe fn ev_move(d: i32) {
     let (h, line) = ev(|e| {
         let was = e.sel;
         e.sel = ev_step(e.sel, e.hits.len(), d);
+        if !e.inline && e.sel.is_some() {
+            e.row_active = true;
+        }
         if let Some(k) = e.sel {
             e.top = ev_scroll(e.top, k, e.rows);
         }
@@ -928,9 +949,10 @@ unsafe fn ev_sort_by(col: usize) {
     ev_send();
 }
 
-// Keys in the search box: moves in the list, Enter, Esc, Alt+O. None: not the box's key, key() goes on.
+// The edit owns text entry. After a standalone result row is selected, Delete applies to that row;
+// clicking back in the query edit or typing a new query returns Delete to normal text-editing behaviour.
 pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
-    let (edit, inline) = ev(|e| (e.edit, e.inline));
+    let (edit, inline, row_active, h) = ev(|e| (e.edit, e.inline, e.row_active, e.h));
     if edit.0.is_null() || m.hwnd != edit {
         return None;
     }
@@ -948,13 +970,27 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
             let k = ev(|e| e.sel);
             ev_open(k, ctrl);
         }
+        VK_DELETE if !inline && row_active => ev_delete(shift),
+        VK_APPS if !inline && ev(|e| e.sel.is_some()) => {
+            let mut at = POINT::default();
+            _ = GetCursorPos(&mut at);
+            ev_context_menu(h, at);
+        }
+        VK_F10 if !inline && shift && row_active => {
+            let mut at = POINT::default();
+            _ = GetCursorPos(&mut at);
+            ev_context_menu(h, at);
+        }
         VK_UP if !alt => ev_move(-1),
         VK_DOWN if !alt => ev_move(1),
         VK_PRIOR if !alt => ev_move(-page),
         VK_NEXT if !alt => ev_move(page),
         VK_O if alt && !ctrl && inline => return Some(true),
         VK_O if alt && !ctrl => ev_toggle_scope(),
-        _ => return if inline { None } else { Some(false) },
+        _ => {
+            // EN_CHANGE (not modifier keys such as Shift) clears row_active when the query itself changes.
+            return if inline { None } else { Some(false) };
+        }
     }
     Some(true)
 }
@@ -1013,7 +1049,7 @@ pub(crate) unsafe fn ev_focus_filter(i: usize) {
     }
 }
 
-// Enter / double-click: the active pane shows the result's folder with the result selected (Ctrl: a folder opens).
+// Enter: show the result in its containing folder (Ctrl+Enter opens a folder result).
 unsafe fn ev_open(k: Option<usize>, into: bool) {
     let Some((hit, inline_pane)) = ev(|e| k.and_then(|k| e.hits.get(k).cloned()).map(|hit| (hit, e.inline.then_some(e.pane)))) else {
         _ = MessageBeep(MB_ICONWARNING);
@@ -1023,6 +1059,147 @@ unsafe fn ev_open(k: Option<usize>, into: bool) {
     ev_close(false);
     let (to, name) = ev_target(&hit, into);
     show_in_pane(i, to, name);
+}
+
+// Double-click / context-menu Open follows the Windows file association for files and opens folders in the active pane.
+unsafe fn ev_activate(k: Option<usize>) {
+    let Some(hit) = ev(|e| k.and_then(|k| e.hits.get(k).cloned())) else {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    };
+    if hit.folder {
+        ev_open(Some(k.unwrap()), true);
+        return;
+    }
+    let full = ev_full(&hit);
+    let file = HSTRING::from(full.as_str());
+    // Ask the Shell to resolve the filesystem item first, then invoke its registered default "open" verb
+    // by PIDL (the same mechanism used by LatLat's address-bar navigation).
+    let mut pidl = std::ptr::null_mut();
+    let mut shell_code = 0isize;
+    let mut opened = false;
+    if SHParseDisplayName(&file, None, &mut pidl, 0, None).is_ok() && !pidl.is_null() {
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_IDLIST | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: w!("open"),
+            lpIDList: pidl as _,
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        let result = ShellExecuteExW(&mut info);
+        shell_code = info.hInstApp.0 as isize;
+        CoTaskMemFree(Some(pidl as _));
+        opened = result.is_ok() && shell_code > 32;
+    }
+    // Fallback to the fully qualified path if the Shell could not resolve the PIDL.
+    let fallback_code = if opened {
+        0
+    } else {
+        let main = app(|a| a.main);
+        let r = ShellExecuteW(Some(main), w!("open"), &file, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+        let code = r.0 as isize;
+        opened = code > 32;
+        code
+    };
+    if opened {
+        ev_close(false);
+    } else {
+        _ = MessageBeep(MB_ICONWARNING);
+        set_note(format!(
+            "{}: {} (Shell {}, fallback {})",
+            tr("Can't open", "열 수 없음"),
+            full,
+            shell_code,
+            fallback_code
+        ));
+    }
+}
+
+// A normal Delete goes through the Windows shell to the Recycle Bin and leaves its native confirmation enabled.
+// Shift+Delete first gets an explicit irreversible-delete confirmation; only then is the no-undo shell operation run.
+unsafe fn ev_delete(permanent: bool) {
+    let (h, edit, hit) = ev(|e| (e.h, e.edit, e.sel.and_then(|k| e.hits.get(k).cloned())));
+    let Some(hit) = hit else {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    };
+    let full = ev_full(&hit);
+    if permanent {
+        let question = HSTRING::from(format!(
+            "{}\n\n{}",
+            tr("Permanently delete this item? This cannot be undone.", "이 항목을 영구 삭제할까요? 되돌릴 수 없습니다."),
+            full
+        ));
+        let title = HSTRING::from(tr("Permanent delete", "영구 삭제"));
+        ev(|e| e.modal = true);
+        let confirmed = MessageBoxW(Some(h), &question, &title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+        ev(|e| e.modal = false);
+        if !confirmed {
+            if !edit.0.is_null() { _ = SetFocus(Some(edit)); }
+            return;
+        }
+    }
+
+    ev(|e| e.modal = true);
+    let result = (|| -> Result<bool> {
+        let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+        op.SetOwnerWindow(h)?;
+        let flags = if permanent { FOF_NOCONFIRMATION } else { FOF_ALLOWUNDO | FOFX_ADDUNDORECORD };
+        op.SetOperationFlags(flags)?;
+        let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(full.as_str()), None)?;
+        op.DeleteItem(&item, None)?;
+        op.PerformOperations()?;
+        Ok(op.GetAnyOperationsAborted()?.as_bool())
+    })();
+    ev(|e| e.modal = false);
+    match result {
+        Ok(false) => {
+            set_note(if permanent {
+                tr("Permanently deleted", "영구 삭제했습니다").to_string()
+            } else {
+                tr("Moved to the Recycle Bin", "휴지통으로 이동했습니다").to_string()
+            });
+            if !edit.0.is_null() { _ = SetFocus(Some(edit)); }
+            ev_send(); // refresh the same search; the popup stays open
+        }
+        Ok(true) => {
+            set_note(tr("Delete cancelled", "삭제를 취소했습니다").to_string());
+            if !edit.0.is_null() { _ = SetFocus(Some(edit)); }
+            ev_send();
+        }
+        Err(e) => {
+            _ = MessageBeep(MB_ICONWARNING);
+            set_note(format!("{}: {}", tr("Delete failed", "삭제 실패"), e.message()));
+            if !edit.0.is_null() { _ = SetFocus(Some(edit)); }
+        }
+    }
+}
+
+// Right-click / Apps / Shift+F10 menu for the selected standalone Everything result.
+unsafe fn ev_context_menu(h: HWND, at: POINT) {
+    let Some(k) = ev(|e| (!e.inline).then_some(e.sel).flatten()) else { return };
+    let Ok(menu) = CreatePopupMenu() else { return };
+    _ = AppendMenuW(menu, MF_STRING, EV_MENU_OPEN, &HSTRING::from(tr("Open", "열기")));
+    _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+    _ = AppendMenuW(menu, MF_STRING, EV_MENU_DELETE, &HSTRING::from(tr("Delete (to Recycle Bin)", "삭제 (휴지통으로)")));
+    _ = AppendMenuW(menu, MF_STRING, EV_MENU_PERMANENT, &HSTRING::from(tr("Permanently delete…", "영구 삭제…")));
+    _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+    _ = AppendMenuW(menu, MF_STRING, EV_MENU_FOLDER, &HSTRING::from(tr("Open containing folder", "포함된 폴더 열기")));
+    ev(|e| e.modal = true);
+    let pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN, at.x, at.y, None, h, None).0 as usize;
+    ev(|e| e.modal = false);
+    _ = DestroyMenu(menu);
+    match pick {
+        EV_MENU_OPEN => ev_activate(Some(k)),
+        EV_MENU_DELETE => ev_delete(false),
+        EV_MENU_PERMANENT => ev_delete(true),
+        EV_MENU_FOLDER => ev_open(Some(k), false),
+        _ => {
+            let edit = ev(|e| e.edit);
+            if !edit.0.is_null() { _ = SetFocus(Some(edit)); }
+        }
+    }
 }
 
 // Pane i shows folder `to`, then (TIMER_EV_SELECT) selects `name` there once its list has it. Also folder usage's Enter.
@@ -1210,6 +1387,7 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             WM_ERASEBKGND => return LRESULT(1),
             WM_CTLCOLOREDIT => return edit_colors(wp),
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE => {
+                ev(|e| if !e.inline { e.row_active = false; });
                 _ = KillTimer(Some(h), TIMER_EV_SAY); // still typing: nothing is read until the answers settle
                 _ = SetTimer(Some(h), TIMER_EV_QUERY, 90, None);
             }
@@ -1281,6 +1459,7 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             }
             // a column border: drag to resize, double-click for the default widths
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if ev_border_at(&geo_now(), xy(lp).0, xy(lp).1, app(|a| a.dpi)).is_some() => {
+                ev_tip_hide();
                 let (x, y) = xy(lp);
                 let k = ev_border_at(&geo_now(), x, y, app(|a| a.dpi));
                 ev_tip_hide();
@@ -1298,7 +1477,8 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 }
             }
             WM_CAPTURECHANGED => ev(|e| e.drag = None),
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            WM_LBUTTONDOWN => {
+                ev_tip_hide();
                 let (x, y) = xy(lp);
                 match ev_hit(&geo_now(), x, y) {
                     Some(EvSpot::Scope) if !ev(|e| e.inline) => ev_toggle_scope(),
@@ -1307,23 +1487,54 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     Some(EvSpot::Row(j)) => {
                         let (k, inline, edit) = ev(|e| (e.top + j, e.inline, e.edit));
                         if k < ev(|e| e.hits.len()) {
-                            if inline && msg == WM_LBUTTONDOWN {
-                                // A single click selects the result but keeps the current folder and Filter focus.
-                                ev(|e| {
-                                    e.sel = Some(k);
-                                    e.said.clear();
-                                });
+                            ev(|e| {
+                                e.sel = Some(k);
+                                e.said.clear();
+                                e.row_active = !inline;
+                            });
+                            if inline {
                                 LAST_TYPED.set(None); // a following Space is an intentional preview, not search text
-                                if !edit.0.is_null() {
-                                    _ = SetFocus(Some(edit));
-                                }
-                                _ = InvalidateRect(Some(h), None, false);
-                            } else {
-                                ev_open(Some(k), wp.0 & MK_CONTROL.0 as usize != 0);
                             }
+                            if !edit.0.is_null() {
+                                _ = SetFocus(Some(edit));
+                            }
+                            _ = InvalidateRect(Some(h), None, false);
                         }
                     }
                     None => {}
+                }
+            }
+            WM_LBUTTONDBLCLK => {
+                ev_tip_hide();
+                let (x, y) = xy(lp);
+                if let Some(EvSpot::Row(j)) = ev_hit(&geo_now(), x, y) {
+                    let (k, inline) = ev(|e| (e.top + j, e.inline));
+                    if k < ev(|e| e.hits.len()) {
+                        if inline {
+                            ev_open(Some(k), wp.0 & MK_CONTROL.0 as usize != 0);
+                        } else {
+                            ev_activate(Some(k));
+                        }
+                    }
+                }
+            }
+            WM_RBUTTONUP => {
+                ev_tip_hide();
+                let (x, y) = xy(lp);
+                if let Some(EvSpot::Row(j)) = ev_hit(&geo_now(), x, y) {
+                    let (k, inline, edit) = ev(|e| (e.top + j, e.inline, e.edit));
+                    if !inline && k < ev(|e| e.hits.len()) {
+                        ev(|e| {
+                            e.sel = Some(k);
+                            e.row_active = true;
+                            e.said.clear();
+                        });
+                        if !edit.0.is_null() { _ = SetFocus(Some(edit)); }
+                        _ = InvalidateRect(Some(h), None, false);
+                        let mut at = POINT { x, y };
+                        _ = ClientToScreen(h, &mut at);
+                        ev_context_menu(h, at);
+                    }
                 }
             }
             WM_MOUSEWHEEL => {
@@ -1334,20 +1545,27 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     _ = InvalidateRect(Some(h), None, false);
                 }
             }
-            WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)),
+            WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE && !ev(|e| e.modal) => {
+                ev_tip_hide();
+                _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+            },
             WM_DESTROY => {
                 _ = KillTimer(Some(h), TIMER_EV_QUERY);
                 _ = KillTimer(Some(h), TIMER_EV_SAY);
-                // The standalone popup owns an edit; the embedded view points at the pane's persistent Filter edit.
-                let (edit, inline) = ev(|e| (e.edit, e.inline));
-                if inline && !edit.0.is_null() {
+                // Both the Filter and standalone query edits use this subclass; only the standalone owns its a11y name.
+                let (edit, inline, tip) = ev(|e| (e.edit, e.inline, e.tip));
+                if !tip.0.is_null() && IsWindow(Some(tip)).as_bool() {
+                    _ = ShowWindow(tip, SW_HIDE);
+                    _ = DestroyWindow(tip);
+                }
+                if !edit.0.is_null() {
                     _ = RemoveWindowSubclass(edit, Some(ev_filter_wheel_proc), EV_FILTER_SUBCLASS);
-                } else if !edit.0.is_null() {
-                    a11y_clear(edit);
+                    if !inline { a11y_clear(edit); }
                 }
                 ev(|e| {
                     (e.h, e.edit, e.pane, e.inline, e.hot) = (HWND::default(), HWND::default(), HWND::default(), false, None);
                     (e.tip, e.tip_row, e.drag) = (HWND::default(), None, None);
+                    (e.row_active, e.modal) = (false, false);
                     e.gen = e.gen.wrapping_add(1); // a reply still on its way finds nobody waiting
                     e.closed = Some(Instant::now());
                     e.scope_new = false;
