@@ -465,6 +465,8 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 id if (ID_DRIVE as usize..ID_DRIVE as usize + 26).contains(&id) => open_drive(b'A' + (id - ID_DRIVE as usize) as u8),
                 id if id == ID_BIN as usize => open_bin(),
                 id if (ID_CLOUD as usize..ID_CLOUD as usize + MAX_CLOUD).contains(&id) => open_cloud(id - ID_CLOUD as usize),
+                ID_FILTER_EVERYTHING => set_filter_mode(FILTER_MODE_EVERYTHING),
+                ID_FILTER_CURRENT => set_filter_mode(FILTER_MODE_CURRENT),
                 ID_TREE => toggle_tree(),
                 ID_TREE_QUICK => toggle_tree_quick(),
                 ID_HIDDEN => toggle_hidden(),
@@ -546,6 +548,11 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 let check_sub = |id: usize, on: bool| {
                     CheckMenuItem(sub, id as u32, (MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED }).0)
                 };
+                if n == 2 && GetMenuItemID(sub, 0) == ID_FILTER_EVERYTHING as u32 {
+                    let mode = app(|a| a.s.filter_mode);
+                    check_sub(ID_FILTER_EVERYTHING, mode == FILTER_MODE_EVERYTHING);
+                    check_sub(ID_FILTER_CURRENT, mode == FILTER_MODE_CURRENT);
+                }
                 if n == 7 && GetMenuItemID(sub, 0) == ID_TB_THEME as u32 {
                     let (current, dark, follows) = app(|a| (a.s.theme as usize, a.s.dark, a.s.follow));
                     check_sub(ID_TB_THEME as usize, dark);
@@ -878,7 +885,10 @@ pub(crate) extern "system" fn pane_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 _ = KillTimer(Some(h), TIMER_FILTER);
                 if let Some(i) = pane_of(h) {
                     let empty = pane_ctl(i, ID_FILTER).is_none_or(|edit| text_of(edit).trim().is_empty());
-                    if empty {
+                    if app(|a| a.s.filter_mode) == FILTER_MODE_CURRENT {
+                        ev_clear_inline(i);
+                        apply_filter(i);
+                    } else if empty {
                         ev_clear_inline(i);
                     } else if ev_window().is_some() || ev_inline_for_pane(h) {
                         open_ev_from_filter(i);
@@ -2035,9 +2045,10 @@ pub(crate) unsafe fn set_language(ko: bool) {
 
 // The Alt / F10 menu contains only the entries explicitly kept in the compact View menu.
 // The two appearance switches live inside Colour theme, not at the root level.
-pub(crate) const VIEW_TOP: [(usize, &str, &str); 11] = [
+pub(crate) const VIEW_TOP: [(usize, &str, &str); 12] = [
     (ID_TREE, "Folder tree\tCtrl+Shift+E", "폴더 트리\tCtrl+Shift+E"),
     (ID_TABS, "Tabs in panes", "패널 탭"),
+    (ID_FILTER_MODE_MENU, "Filter mode", "필터 모드"),
     (ID_HIDDEN, "Show hidden files\tCtrl+H", "숨김 파일 표시\tCtrl+H"),
     (ID_EXT, "Show file name extensions", "파일 확장명 표시"),
     (ID_DBLUP, "Double-click empty space: parent folder", "빈 곳 더블클릭: 위 폴더로"),
@@ -2047,6 +2058,10 @@ pub(crate) const VIEW_TOP: [(usize, &str, &str); 11] = [
     (ID_CTXMENU, "Add \"Open in LatLat\" to Explorer's right-click menu", "탐색기 오른쪽 클릭 메뉴에 \"LatLat에서 열기\" 추가"),
     (ID_DEFOPEN, "Open folders in LatLat instead of Explorer", "폴더를 탐색기 대신 LatLat로 열기"),
     (ID_THEME_MENU, "Colour theme", "색상 테마"),
+];
+pub(crate) const VIEW_FILTER_MODES: [(usize, &str, &str); 2] = [
+    (ID_FILTER_EVERYTHING, "Everything mode", "Everything 모드"),
+    (ID_FILTER_CURRENT, "Current mode", "현재 폴더 모드"),
 ];
 pub(crate) const VIEW_BUTTONS: [(usize, &str, &str); 1] = [
     (ID_TB_LAYOUT as usize, "Change layout…", "레이아웃 바꾸기…"),
@@ -2092,6 +2107,10 @@ pub(crate) unsafe fn make_menus() -> Result<HMENU> {
     let [layout] = VIEW_BUTTONS;
     item(view, MF_STRING, layout.0, tr(layout.1, layout.2))?;
     AppendMenuW(view, MF_SEPARATOR, 0, PCWSTR::null())?;
+    let filter_modes = CreatePopupMenu()?;
+    for (id, en, ko) in VIEW_FILTER_MODES {
+        item(filter_modes, MF_STRING, id, tr(en, ko))?;
+    }
     let themes = CreatePopupMenu()?;
     for (id, en, ko) in VIEW_THEME_SETTINGS {
         item(themes, MF_STRING, id, tr(en, ko))?;
@@ -2101,7 +2120,9 @@ pub(crate) unsafe fn make_menus() -> Result<HMENU> {
         item(themes, MF_STRING, id, tr(en, ko))?;
     }
     for (id, en, ko) in VIEW_TOP {
-        if id == ID_THEME_MENU {
+        if id == ID_FILTER_MODE_MENU {
+            AppendMenuW(view, MF_POPUP, filter_modes.0 as usize, &HSTRING::from(tr(en, ko)))?;
+        } else if id == ID_THEME_MENU {
             AppendMenuW(view, MF_POPUP, themes.0 as usize, &HSTRING::from(tr(en, ko)))?;
         } else {
             item(view, MF_STRING, id, tr(en, ko))?;
