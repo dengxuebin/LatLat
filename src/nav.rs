@@ -341,7 +341,7 @@ pub(crate) unsafe fn shell_tick(h: HWND) {
     let tabs: Vec<Vec<String>> = tabs.iter().map(|t| t.iter().map(moved).collect()).collect();
     let closed: Vec<ClosedTab> = closed.into_iter().map(|c| ClosedTab { path: moved(&c.path), ..c }).collect();
     let (recent, _) = follow_list(&recent, &changes, moved_on_disk);
-    // favourites change only when one took a new name: a case-only duplicate typed into grids.ini stays otherwise
+    // favourites change only when one took a new name: a case-only duplicate typed into latlat.ini stays otherwise
     let favs = Some(follow_list(&favs, &changes, moved_on_disk)).filter(|f| f.1).map(|f| f.0);
     // written back from the same snapshot with no message in between, so an added or removed favourite isn't lost
     let fav_moved = favs.is_some();
@@ -542,7 +542,7 @@ pub(crate) unsafe fn browse(i: usize, flags: u32) -> bool {
 
 // ---------- faint ← / → / ↑ ----------
 // Like Explorer, browsers and Finder, a pane's back / forward / up button with nowhere to go is drawn faint (draw.rs);
-// clicking it still just does nothing. Grids counts the steps itself from its own events: every move goes through
+// clicking it still just does nothing. LatLat counts the steps itself from its own events: every move goes through
 // OnNavigationPending (kind from browse(), else a new folder) and OnNavigationComplete (on_nav).
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -630,7 +630,7 @@ pub(crate) unsafe fn focus_view(i: usize) {
     }
 }
 
-// Grids going to the back (another app, a popup, minimize): remember which of its controls had focus.
+// LatLat going to the back (another app, a popup, minimize): remember which of its controls had focus.
 pub(crate) unsafe fn keep_focus(main: HWND) {
     let f = GetFocus();
     if IsChild(main, f).as_bool() {
@@ -659,7 +659,7 @@ pub(crate) unsafe fn restore_focus() {
         focus_view(i);
     }
     if GetFocus().is_invalid() {
-        _ = SetFocus(Some(main)); // as before: keys reach Grids, not WM_SYSKEYDOWN
+        _ = SetFocus(Some(main)); // as before: keys reach LatLat, not WM_SYSKEYDOWN
     }
 }
 
@@ -868,7 +868,7 @@ pub(crate) const M_LIST_N: (&str, &str) = ("Copy the &list of {n} selected items
 pub(crate) const M_LIST: (&str, &str) = ("Copy this folder's file &list as a table (for Excel)", "이 폴더 파일 목록을 표로 복사(&L) (엑셀용)");
 pub(crate) const M_CLIPADD_N: (&str, &str) = ("&Add {n} selected items to the clipboard", "선택한 {n}개를 클립보드에 더하기(&A)");
 pub(crate) const M_CLIPADD: (&str, &str) = ("&Add the selected items to the clipboard", "선택한 항목을 클립보드에 더하기(&A)");
-// "(with the selection)" only when it goes along: something selected and folders not set to open in Grids
+// "(with the selection)" only when it goes along: something selected and folders not set to open in LatLat
 pub(crate) const M_EXPLORER_SEL: (&str, &str) = ("Open in E&xplorer (with the selection)", "탐색기에서 열기(&X) (선택 그대로)");
 pub(crate) const M_EXPLORER: (&str, &str) = ("Open in E&xplorer", "탐색기에서 열기(&X)");
 pub(crate) const M_RESTORE: (&str, &str) = ("Res&tore the earlier selection ({n})  (Num/)", "이전 선택 {n}개 되살리기(&T)  (Num/)");
@@ -1493,9 +1493,7 @@ unsafe fn recent_files_menu(i: usize, h: HWND, x: i32, y: i32) {
     }
 }
 
-pub(crate) unsafe fn apply_filter(i: usize) {
-    let Some(f) = pane_ctl(i, ID_FILTER) else { return };
-    let spec = filter_spec(&text_of(f));
+unsafe fn set_native_filter(i: usize, spec: String) {
     let changed = FILTERS.lock().map(|mut fl| std::mem::replace(&mut fl[i], spec.clone()) != spec).unwrap_or(false);
     if let (true, Some(fv)) = (changed, view_of::<IFolderView2>(i)) {
         set_empty_text(&fv, &spec); // before the refresh, so an emptied list shows the new words
@@ -1505,6 +1503,66 @@ pub(crate) unsafe fn apply_filter(i: usize) {
     }
     if let (true, Some(pane)) = (changed, app(|a| a.panes[i].as_ref().map(|p| p.hwnd))) {
         _ = InvalidateRect(Some(pane), None, false); // filter badge on/off
+    }
+}
+
+// Current mode: the native Shell view filters only the entries in the folder being browsed.
+pub(crate) unsafe fn apply_filter(i: usize) {
+    let Some(f) = pane_ctl(i, ID_FILTER) else { return };
+    set_native_filter(i, filter_spec(&text_of(f)));
+}
+
+// Everything mode does not leave a stale native filter underneath its results overlay.
+pub(crate) unsafe fn clear_native_filter(i: usize) {
+    set_native_filter(i, String::new());
+}
+
+// The mode is app-wide; re-apply every pane's existing query at once. Everything has one inline result
+// surface, so only the pane whose menu was used gets that surface; all other panes are ready on next edit.
+pub(crate) unsafe fn set_filter_mode(i: usize, everything: bool) {
+    let changed = app(|a| {
+        if a.s.filter_everything == everything {
+            false
+        } else {
+            a.s.filter_everything = everything;
+            true
+        }
+    });
+    if !changed {
+        if let Some(edit) = pane_ctl(i, ID_FILTER) {
+            _ = SetFocus(Some(edit));
+        }
+        return;
+    }
+
+    ev_clear_inline_any();
+    let panes = app(|a| a.panes.iter().enumerate().filter_map(|(k, p)| p.as_ref().map(|p| (k, p.hwnd))).collect::<Vec<_>>());
+    for (k, pane) in panes {
+        // Both modes express alternatives with different separators: Everything uses |, the native
+        // PathMatchSpec filter uses ;. Translate the existing query so a mode switch keeps its meaning.
+        if let Some(edit) = pane_ctl(k, ID_FILTER) {
+            let raw = text_of(edit);
+            let converted = if everything { raw.replace(';', "|") } else { raw.replace('|', ";") };
+            if converted != raw {
+                _ = SetWindowTextW(edit, &HSTRING::from(converted.as_str()));
+                SendMessageW(edit, EM_SETSEL, Some(WPARAM(usize::MAX)), Some(LPARAM(-1)));
+            }
+        }
+        _ = KillTimer(Some(pane), TIMER_FILTER);
+        if everything {
+            clear_native_filter(k);
+        } else {
+            apply_filter(k);
+        }
+    }
+
+    if everything {
+        if pane_ctl(i, ID_FILTER).is_some_and(|edit| !text_of(edit).trim().is_empty()) {
+            open_ev_from_filter(i);
+        }
+    }
+    if let Some(edit) = pane_ctl(i, ID_FILTER) {
+        _ = SetFocus(Some(edit));
     }
 }
 
@@ -1520,7 +1578,8 @@ pub(crate) unsafe fn set_empty_text(fv: &IFolderView2, spec: &str) {
 // Filter icon or Alt+↓ in the filter: show only one kind of file (folders stay), like Explorer's search "Kind".
 pub(crate) unsafe fn kind_menu(i: usize) {
     let (Some(h), Some(f)) = (app(|a| a.panes[i].as_ref().map(|p| p.hwnd)), pane_ctl(i, ID_FILTER)) else { return };
-    let cur = filter_of(i);
+    let cur = text_of(f);
+    let everything = app(|a| a.s.filter_everything);
     // only an actual single selection: the focused item alone doesn't count
     let arr = view_of::<IFolderView2>(i).and_then(|fv| fv.GetSelection(false).ok()).filter(|a| a.GetCount().is_ok_and(|n| n == 1));
     let same = arr.and_then(|a| {
@@ -1529,8 +1588,17 @@ pub(crate) unsafe fn kind_menu(i: usize) {
         same_type(&pwstr(it.GetDisplayName(SIGDN_PARENTRELATIVEPARSING).ok()?), dir)
     });
     let Ok(menu) = CreatePopupMenu() else { return };
+    // Keep the old native folder filter available beside the recursive Everything search.
+    if let Ok(modes) = CreatePopupMenu() {
+        let everything = app(|a| a.s.filter_everything);
+        _ = AppendMenuW(modes, MF_STRING | if everything { MF_CHECKED } else { MF_UNCHECKED }, 102, &HSTRING::from(tr("Everything mode", "Everything 모드")));
+        _ = AppendMenuW(modes, MF_STRING | if !everything { MF_CHECKED } else { MF_UNCHECKED }, 103, &HSTRING::from(tr("Current mode", "현재 폴더 모드")));
+        _ = AppendMenuW(menu, MF_POPUP | MF_STRING, modes.0 as usize, &HSTRING::from(tr("Filter mode", "필터 모드")));
+        _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+    }
     for (k, (en, ko, spec)) in FILE_KINDS.iter().enumerate() {
-        let flags = if cur == *spec { MF_STRING | MF_CHECKED } else { MF_STRING };
+        let query = if everything { spec.replace(';', "|") } else { spec.to_string() };
+        let flags = if cur == query { MF_STRING | MF_CHECKED } else { MF_STRING };
         let shown = spec.split(';').take(2).collect::<Vec<_>>().join(", ");
         _ = AppendMenuW(menu, flags, k + 1, &HSTRING::from(format!("{}\t{shown}, …", tr(en, ko))));
     }
@@ -1540,24 +1608,41 @@ pub(crate) unsafe fn kind_menu(i: usize) {
         Some(s) => _ = AppendMenuW(menu, MF_STRING, 100, &HSTRING::from(format!("{same_label} ({})", s.replace('&', "&&")))),
         None => _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 100, &HSTRING::from(same_label)),
     }
-    let clear = if cur.is_empty() && text_of(f).is_empty() { MF_STRING | MF_GRAYED } else { MF_STRING };
+    let clear = if cur.is_empty() { MF_STRING | MF_GRAYED } else { MF_STRING };
     _ = AppendMenuW(menu, clear, 101, &HSTRING::from(tr("Clear filter", "필터 지우기")));
     let pg = pane_geo_of(h, app(|a| a.dpi));
     let mut at = POINT { x: pg.filt.left, y: pg.filt.bottom };
     _ = ClientToScreen(h, &mut at);
     let pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, at.x, at.y, None, h, None).0 as usize;
     _ = DestroyMenu(menu);
+    match pick {
+        102 => { set_filter_mode(i, true); return; }
+        103 => { set_filter_mode(i, false); return; }
+        _ => {}
+    }
     let spec = match pick {
-        1..=6 => Some(FILE_KINDS[pick - 1].2.to_string()),
+        1..=6 => Some(if everything { FILE_KINDS[pick - 1].2.replace(';', "|") } else { FILE_KINDS[pick - 1].2.to_string() }),
         100 => same,
         101 => Some(String::new()),
         _ => None,
     };
     if let Some(s) = spec {
-        _ = SetWindowTextW(f, &HSTRING::from(s));
-        apply_filter(i);
+        _ = SetWindowTextW(f, &HSTRING::from(s.as_str()));
+        if s.trim().is_empty() {
+            apply_filter(i); // clear a Current-mode filter immediately, too
+            ev_clear_inline(i);
+            focus_view(i);
+        } else {
+            _ = SetFocus(Some(f));
+            if app(|a| a.s.filter_everything) {
+                open_ev_from_filter(i);
+            } else {
+                apply_filter(i);
+            }
+        }
+    } else {
+        focus_view(i);
     }
-    focus_view(i);
 }
 
 // Pane-sticky view mode and columns (order, widths, sort): remember them before leaving a folder,
@@ -1614,8 +1699,33 @@ pub(crate) unsafe fn dui_list(i: usize) -> bool {
     view.is_some_and(|v| FindWindowExW(Some(v), None, w!("DirectUIHWND"), PCWSTR::null()).is_ok())
 }
 
-// Whether h is the file list of the view window. The list is a SysListView32 on some systems and a
-// DirectUIHWND on others, where view_list finds nothing; both are the list when they sit inside the view.
+// The list is a SysListView32 on some systems and a DirectUIHWND on others. WindowFromPoint
+// can return a nested child (for example a DirectUI input surface), so walk up to the list window.
+pub(crate) unsafe fn view_list_from(view: HWND, mut h: HWND) -> Option<HWND> {
+    if view.0.is_null() || h.0.is_null() {
+        return None;
+    }
+    loop {
+        let mut c = [0u16; 32];
+        let n = GetClassNameW(h, &mut c) as usize;
+        if matches!(String::from_utf16_lossy(&c[..n]).as_str(), "DirectUIHWND" | "SysListView32")
+            && (view == h || IsChild(view, h).as_bool())
+        {
+            return Some(h);
+        }
+        if h == view {
+            return None;
+        }
+        let parent = GetParent(h).ok()?;
+        if parent.0.is_null() || parent == h {
+            return None;
+        }
+        h = parent;
+    }
+}
+
+// The double-click background path keeps its original direct-window test; drag hit testing uses
+// view_list_from above because WindowFromPoint may return a nested child.
 pub(crate) unsafe fn in_view_list(view: HWND, h: HWND) -> bool {
     let mut c = [0u16; 32];
     let n = GetClassNameW(h, &mut c) as usize;
@@ -1915,6 +2025,7 @@ pub(crate) unsafe fn on_nav(i: usize, pidl: *const ITEMIDLIST) {
         // (and selects the names it covers) instead of grabbing that row's file.
         _ = fv.SetCurrentFolderFlags(FWF_FULLROWSELECT.0 as u32, 0);
     }
+    register_view_drop(i); // the replacement view and its list exist after navigation completes
     if DARK_ON.load(Ordering::Relaxed) {
         dark_list(h);
     }
@@ -2039,6 +2150,8 @@ impl IExplorerBrowserEvents_Impl for Events_Impl {
     fn OnNavigationPending(&self, pidl: *const ITEMIDLIST) -> Result<()> {
         NAV_GEN.fetch_add(1, Ordering::SeqCst);
         let i = self.0.load(Ordering::SeqCst);
+        // The old Shell view is about to go away; release its list HWND's replacement target first.
+        unsafe { revoke_view_drop(i) };
         // this move's kind for the faint ← / → (nav_counted): browse()'s back or forward, else a new folder
         app(|a| a.panes.get_mut(i).and_then(|p| p.as_mut()).map(|p| p.moving = Some(p.going.take().unwrap_or(Go::New))));
         unsafe {
@@ -2072,7 +2185,8 @@ impl IExplorerBrowserEvents_Impl for Events_Impl {
         let i = self.0.load(Ordering::SeqCst);
         unsafe {
             load_end(i, None);
-            rec_event(i, Nav::Failed, pidl)
+            rec_event(i, Nav::Failed, pidl);
+            register_view_drop(i); // a failed browse can leave the previous view on screen
         };
         app(|a| a.say_nav = a.say_nav.filter(|&p| p != i)); // the tab key's words go with its browse
         app(|a| a.panes.get_mut(i).and_then(|p| p.as_mut()).map(|p| p.moving = None)); // no step taken
@@ -2110,7 +2224,7 @@ impl IServiceProvider_Impl for Host_Impl {
 
 impl ICommDlgBrowser_Impl for Host_Impl {
     fn OnDefaultCommand(&self, sv: Ref<IShellView>) -> Result<()> {
-        // Folders set to open in Grids: the default verb would start grids.exe to hand the folder back to this
+        // Folders set to open in LatLat: the default verb would start latlat.exe to hand the folder back to this
         // window, so one selected folder opens right here, as before. Anything else: the view's default action.
         // Ctrl/Shift held: the view's own variant (new window etc.) as before, not this pane.
         unsafe {
@@ -2171,8 +2285,34 @@ pub(crate) unsafe fn drop_items(d: &Ref<IDataObject>) -> Option<IShellItemArray>
 // A folder's own shell drop target (what Explorer's folder icon takes drops with): copy / move / link by
 // Explorer's rules (same drive moves, Ctrl copies, Shift moves, Alt links, a right-button drag asks), with the
 // shell's conflict dialog, progress and Ctrl+Z; the Recycle Bin's deletes. None: the place takes no drops.
+fn drop_diag(message: impl std::fmt::Display) {
+    if std::env::var_os("LATLAT_DROP_DIAG").is_none() {
+        return;
+    }
+    use std::io::Write;
+    let path = std::env::temp_dir().join("LatLat-drop-diag.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{message}");
+    }
+}
+
 pub(crate) unsafe fn folder_drop_target(place: &str) -> Option<IDropTarget> {
-    place_item(place)?.BindToHandler(None, &BHID_SFUIObject).ok()
+    let item = place_item(place);
+    if item.is_none() {
+        drop_diag(format!("FOLDER_TARGET item=FAIL path={place:?}"));
+        return None;
+    }
+    let target = item.unwrap().BindToHandler(None, &BHID_SFUIObject);
+    match target {
+        Ok(target) => {
+            drop_diag(format!("FOLDER_TARGET bind=OK path={place:?}"));
+            Some(target)
+        }
+        Err(error) => {
+            drop_diag(format!("FOLDER_TARGET bind=FAIL path={place:?} hr={:?}", error.code()));
+            None
+        }
+    }
 }
 
 // A pane place as a shell item: a path or ::{GUID} parses; the Recycle Bin is the known folder.
@@ -2222,9 +2362,21 @@ unsafe fn prefer_link(data: &IDataObject) {
     }
 }
 
+// Keep LatLat's established file-manager convention while delegating the actual operation to Shell:
+// copy by default, Shift to move, Ctrl to copy, and Alt to leave Shell's link choice untouched.
+fn default_copy_keys(allowed: DROPEFFECT, keys: MODIFIERKEYS_FLAGS, alt_down: bool) -> MODIFIERKEYS_FLAGS {
+    let explicit_copy_or_move = keys.0 & (MK_CONTROL.0 | MK_SHIFT.0) != 0;
+    let source_can_copy = allowed.0 & DROPEFFECT_COPY.0 != 0;
+    if source_can_copy && !explicit_copy_or_move && !alt_down {
+        MODIFIERKEYS_FLAGS(keys.0 | MK_CONTROL.0)
+    } else {
+        keys
+    }
+}
+
 // A drag passed on to one folder's shell drop target at a time. Its target is made once on entering that folder
 // (a lost share can take seconds), left before another is entered, and let go on leave or drop.
-// Never called inside app(): the shell's dialogs run messages that come back into Grids.
+// Never called inside app(): the shell's dialogs run messages that come back into LatLat.
 #[derive(Default)]
 pub(crate) struct Relay {
     data: RefCell<Option<IDataObject>>,                // DragOver brings none: kept from DragEnter for the next folder
@@ -2241,24 +2393,32 @@ impl Relay {
     }
     // Over `place` now: the effect its target gives (NONE when it has none or says no).
     pub(crate) unsafe fn over(&self, place: &str, keys: MODIFIERKEYS_FLAGS, pt: &POINTL) -> DROPEFFECT {
+        let keys = default_copy_keys(self.allowed.get(), keys, GetKeyState(VK_MENU.0 as i32) < 0);
         self.keys.set(keys);
         let mut eff = self.allowed.get();
         let same = self.to.borrow().as_ref().is_some_and(|(p, _)| p == place);
         if same {
             let t = self.to.borrow().as_ref().and_then(|(_, t)| t.clone());
-            if !t.is_some_and(|t| t.DragOver(keys, *pt, &mut eff).is_ok()) {
+            let result = t.as_ref().map(|target| target.DragOver(keys, *pt, &mut eff));
+            let ok = result.as_ref().is_some_and(|result| result.is_ok());
+            if !ok {
                 eff = DROPEFFECT_NONE;
             }
+            drop_diag(format!("RELAY_OVER same=1 path={place:?} keys={:#x} hr={:?} effect={:#x}", keys.0, result.as_ref().and_then(|r| r.as_ref().err().map(|e| e.code())), eff.0));
             self.eff.set(eff);
             return eff;
         }
         self.leave();
         let t = folder_drop_target(place);
         let data = self.data.borrow().clone();
-        let entered = match (&t, &data) {
-            (Some(t), Some(d)) => t.DragEnter(d, keys, *pt, &mut eff).is_ok(),
-            _ => false,
+        let entered_result = match (&t, &data) {
+            (Some(target), Some(data)) => Some(target.DragEnter(data, keys, *pt, &mut eff)),
+            _ => None,
         };
+        let entered = entered_result.as_ref().is_some_and(|result| result.is_ok());
+        drop_diag(format!("RELAY_ENTER path={place:?} target={} data={} keys={:#x} hr={:?} effect={:#x}",
+            t.is_some(), data.is_some(), keys.0,
+            entered_result.as_ref().and_then(|r| r.as_ref().err().map(|e| e.code())), eff.0));
         *self.to.borrow_mut() = Some((place.to_string(), t.filter(|_| entered)));
         let eff = if entered { eff } else { DROPEFFECT_NONE };
         self.eff.set(eff);
@@ -2280,12 +2440,25 @@ impl Relay {
     }
     // Dropped: the folder's target does the copy / move / delete itself (its dialogs may run here).
     pub(crate) unsafe fn drop_on(&self, d: &Ref<IDataObject>, keys: MODIFIERKEYS_FLAGS, pt: &POINTL) -> DROPEFFECT {
+        let keys = default_copy_keys(self.allowed.get(), keys, GetKeyState(VK_MENU.0 as i32) < 0);
         let to = self.to.take();
         self.data.take();
         let mut eff = self.allowed.get();
         match (to, d.as_ref()) {
-            (Some((_, Some(t))), Some(d)) if t.Drop(d, keys, *pt, &mut eff).is_ok() => eff,
-            _ => DROPEFFECT_NONE,
+            (Some((place, Some(t))), Some(d)) => match t.Drop(d, keys, *pt, &mut eff) {
+                Ok(()) => {
+                    drop_diag(format!("RELAY_DROP path={place:?} keys={:#x} effect={:#x}", keys.0, eff.0));
+                    eff
+                }
+                Err(error) => {
+                    drop_diag(format!("RELAY_DROP path={place:?} FAIL hr={:?}", error.code()));
+                    DROPEFFECT_NONE
+                }
+            },
+            (target, data) => {
+                drop_diag(format!("RELAY_DROP missing_target={} missing_data={}", target.is_none(), data.is_none()));
+                DROPEFFECT_NONE
+            }
         }
     }
     pub(crate) unsafe fn end(&self) {
@@ -2297,11 +2470,143 @@ impl Relay {
 #[implement(IDropTarget)]
 pub(crate) struct PaneDrop {
     pub(crate) slot: Arc<AtomicUsize>,
-    pub(crate) hwnd: HWND,
+    pub(crate) hwnd: HWND,        // pane header; used for header geometry and queued opens
+    pub(crate) target_hwnd: HWND, // HWND registered with OLE (header or deepest Explorer list)
     pub(crate) ok: Cell<bool>, // the data being dragged holds shell items
     pub(crate) helper: Option<IDropTargetHelper>,
     pub(crate) relay: Relay,    // over another tab: passed on to that tab's folder
     pub(crate) lit: Cell<bool>, // a tab lightened for the drop (head_hover)
+}
+
+// EnumChildWindows walks the complete Shell view tree. On Windows 11 the DirectUI list is
+// nested below SHELLDLL_DefView; FindWindowEx(view, DirectUIHWND) only checks one level and can
+// silently miss the actual item list.
+struct DescendantClassSearch {
+    wanted: String,
+    found: HWND,
+}
+
+unsafe extern "system" fn descendant_class_search(h: HWND, data: LPARAM) -> BOOL {
+    let search = &mut *(data.0 as *mut DescendantClassSearch);
+    let mut class_name = [0u16; 64];
+    let len = GetClassNameW(h, &mut class_name) as usize;
+    if String::from_utf16_lossy(&class_name[..len]) == search.wanted {
+        search.found = h;
+        false.into()
+    } else {
+        true.into()
+    }
+}
+
+unsafe fn window_class_is(h: HWND, wanted: &str) -> bool {
+    if h.0.is_null() {
+        return false;
+    }
+    let mut class_name = [0u16; 64];
+    let len = GetClassNameW(h, &mut class_name) as usize;
+    String::from_utf16_lossy(&class_name[..len]) == wanted
+}
+
+unsafe fn find_descendant_class(parent: HWND, wanted: &str) -> HWND {
+    if parent.0.is_null() {
+        return HWND::default();
+    }
+    let mut search = DescendantClassSearch { wanted: wanted.to_string(), found: HWND::default() };
+    _ = EnumChildWindows(Some(parent), Some(descendant_class_search), LPARAM(&mut search as *mut _ as isize));
+    search.found
+}
+
+// ExplorerBrowser's Shell view registers its own OLE target on the item-list HWND. The pane-header
+// target alone never receives body drops; replace that deeper registration after each navigation.
+pub(crate) unsafe fn revoke_view_drop(i: usize) {
+    let old = app(|a| a.panes.get_mut(i).and_then(|p| p.as_mut()).map(|p| std::mem::replace(&mut p.drop_list, HWND::default())));
+    if let Some(h) = old.filter(|h| !h.0.is_null()) {
+        _ = RevokeDragDrop(h);
+    }
+}
+
+pub(crate) unsafe fn register_view_drop(i: usize) {
+    let Some((slot, pane_hwnd, path, old)) = app(|a| {
+        let p = a.panes.get(i)?.as_ref()?;
+        Some((p.slot.clone(), p.hwnd, a.s.paths[i].clone(), p.drop_list))
+    }) else {
+        return;
+    };
+    if !disk_folder(&path) {
+        return; // virtual Shell places keep ExplorerBrowser's own target (Recycle Bin etc.)
+    }
+    let Some(view) = view_of::<IShellView>(i).and_then(|v| v.GetWindow().ok()) else {
+        return;
+    };
+    // Depending on the Windows/Shell version, IShellView::GetWindow may return the
+    // SHELLDLL_DefView itself or a host above it. Accept both shapes before looking for DirectUI.
+    let def_view = if window_class_is(view, "SHELLDLL_DefView") {
+        view
+    } else {
+        find_descendant_class(view, "SHELLDLL_DefView")
+    };
+    let dui = if window_class_is(def_view, "DirectUIHWND") {
+        def_view
+    } else {
+        find_descendant_class(def_view, "DirectUIHWND")
+    };
+    let direct_ui = if !dui.0.is_null() {
+        dui
+    } else {
+        find_descendant_class(view, "DirectUIHWND")
+    };
+    let list = if !direct_ui.0.is_null() {
+        direct_ui
+    } else {
+        find_descendant_class(view, "SysListView32")
+    };
+    if list.0.is_null() {
+        return;
+    }
+    // On the first navigation, ExplorerBrowser can create the DirectUI HWND before its host pane
+    // has received its final rectangle. RegisterDragDrop on that zero-sized placeholder succeeds,
+    // but OLE never routes pointer drops to it after layout. Wait for the real list bounds; layout_pane
+    // calls register_view_drop again after SetRect has sized the ExplorerBrowser.
+    let mut list_rect = RECT::default();
+    _ = GetWindowRect(list, &mut list_rect);
+    if list_rect.right <= list_rect.left || list_rect.bottom <= list_rect.top {
+        drop_diag(format!("REGISTER deferred pane={i} list={list:?} rect=({},{},{},{})",
+            list_rect.left, list_rect.top, list_rect.right, list_rect.bottom));
+        return;
+    }
+    if list == old {
+        return;
+    }
+    if !old.0.is_null() {
+        _ = RevokeDragDrop(old);
+    }
+    // ExplorerBrowser installs its synchronous Shell target here. OLE chooses the deepest
+    // registered HWND, so this list-level target must replace it, not sit on the pane parent.
+    _ = RevokeDragDrop(list);
+    let helper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok();
+    let dt: IDropTarget = PaneDrop {
+        slot,
+        hwnd: pane_hwnd,
+        target_hwnd: list,
+        ok: Cell::new(false),
+        helper,
+        relay: Relay::default(),
+        lit: Cell::new(false),
+    }
+    .into();
+    let registered = RegisterDragDrop(list, &dt);
+    let mut rect = RECT::default();
+    _ = GetWindowRect(list, &mut rect);
+    drop_diag(format!("REGISTER pane={i} view={:?} list={:?} class={} rect=({},{},{},{}) hr={:?}",
+        view, list, if window_class_is(list, "DirectUIHWND") { "DirectUIHWND" } else { "SysListView32" },
+        rect.left, rect.top, rect.right, rect.bottom, registered.as_ref().err().map(|e| e.code())));
+    if registered.is_ok() {
+        app(|a| {
+            if let Some(p) = a.panes.get_mut(i).and_then(|p| p.as_mut()) {
+                p.drop_list = list;
+            }
+        });
+    }
 }
 
 impl PaneDrop {
@@ -2313,9 +2618,31 @@ impl PaneDrop {
             return DropAt::Open;
         }
         let i = self.slot.load(Ordering::SeqCst);
-        let (list, cur, dpi) = app(|a| (a.s.tab_list(i), a.s.tab[i], a.dpi));
-        let hit = tab_hit(pane_geo(rc.right, rc.bottom, dpi).tabs, list.len(), cur, p.x, p.y, dpi);
-        drop_at(hit, cur, &list)
+        let (list, cur, dpi, current_path) = app(|a| (a.s.tab_list(i), a.s.tab[i], a.dpi, a.s.paths[i].clone()));
+        let pg = pane_geo(rc.right, rc.bottom, dpi);
+        let hit = tab_hit(pg.tabs, list.len(), cur, p.x, p.y, dpi);
+        let target = drop_at(hit, cur, &list);
+        // The list-level target receives body drops. Resolve a folder row first; otherwise a
+        // blank list region (including the gaps between rows) targets the directory being viewed.
+        if matches!(target, DropAt::Open) && inside(pg.view, p.x, p.y) {
+            // The Everything results surface visually replaces the Explorer list here. Do not route
+            // drops through to the obscured Shell view or its current-folder background.
+            if ev_inline_for_pane(self.hwnd) {
+                return DropAt::Refuse;
+            }
+            if let Some(view) = view_of::<IShellView>(i).and_then(|v| v.GetWindow().ok()) {
+                if let Some(folder) = drop_folder_at(i, view, POINT { x: pt.x, y: pt.y }, &current_path) {
+                    return DropAt::Row(folder);
+                }
+            }
+            // This target is registered on the Explorer item-list HWND itself. Anything inside that
+            // body which is not a resolvable child folder is the current directory: blank row gaps,
+            // icon spacing, file rows and the unused list area. Don't fall back to Open/queue here.
+            if let Some(background) = background_drop(&current_path, true, true) {
+                return background;
+            }
+        }
+        target
     }
     // Shades tab k as the mouse does (None: off again).
     unsafe fn light(&self, k: Option<usize>) {
@@ -2327,13 +2654,20 @@ impl PaneDrop {
     // The effect over pt: into another tab's folder by the shell's rules, else the header's own open (#36).
     unsafe fn route(&self, keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) {
         self.relay.keys.set(keys); // also off the tabs: a drop that lands on one enters it with these
-        match self.at(pt) {
+        let target = self.at(pt);
+        drop_diag(format!("ROUTE target={target:?} ok={} keys={:#x} point=({}, {})", self.ok.get(), keys.0, pt.x, pt.y));
+        match target {
             DropAt::Into(k, path) if self.ok.get() => {
                 self.hover(false);
                 *effect = self.relay.over(&path, keys, pt);
                 self.light((*effect != DROPEFFECT_NONE).then_some(k)); // a folder that says no isn't lit
             }
-            DropAt::Into(..) | DropAt::Refuse => {
+            DropAt::Background(path) | DropAt::Row(path) if self.ok.get() => {
+                self.hover(false);
+                *effect = self.relay.over(&path, keys, pt);
+                self.light(None); // list targets never light a tab
+            }
+            DropAt::Into(..) | DropAt::Background(..) | DropAt::Row(..) | DropAt::Refuse => {
                 self.relay.leave();
                 self.hover(false);
                 self.light(None);
@@ -2383,11 +2717,15 @@ impl PaneDrop {
 impl IDropTarget_Impl for PaneDrop_Impl {
     fn DragEnter(&self, d: Ref<IDataObject>, keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         unsafe {
-            self.ok.set(drop_items(&d).is_some());
+            let supported = drop_items(&d).is_some();
+            self.ok.set(supported);
+            drop_diag(format!("DRAG_ENTER hwnd={:?} supported={} keys={:#x} source_effect={:#x} point=({}, {})",
+                self.target_hwnd, supported, keys.0, (*effect).0, pt.x, pt.y));
             self.relay.begin(&d, *effect);
             self.route(keys, pt, effect);
             if let Some(hp) = &self.helper {
-                _ = hp.DragEnter(self.hwnd, d.as_ref(), &POINT { x: pt.x, y: pt.y }, *effect);
+                let helper_result = hp.DragEnter(self.target_hwnd, d.as_ref(), &POINT { x: pt.x, y: pt.y }, *effect);
+                drop_diag(format!("HELPER_ENTER hwnd={:?} result={helper_result:?} effect={:#x}", self.target_hwnd, (*effect).0));
             }
         }
         Ok(())
@@ -2396,7 +2734,8 @@ impl IDropTarget_Impl for PaneDrop_Impl {
         unsafe {
             self.route(keys, pt, effect);
             if let Some(hp) = &self.helper {
-                _ = hp.DragOver(&POINT { x: pt.x, y: pt.y }, *effect);
+                let helper_result = hp.DragOver(&POINT { x: pt.x, y: pt.y }, *effect);
+                drop_diag(format!("HELPER_OVER hwnd={:?} result={helper_result:?} effect={:#x}", self.target_hwnd, (*effect).0));
             }
         }
         Ok(())
@@ -2423,9 +2762,12 @@ impl IDropTarget_Impl for PaneDrop_Impl {
                     _ = hp.Drop(d.as_ref(), &POINT { x: pt.x, y: pt.y }, eff);
                 }
             };
-            match self.at(pt) {
-                // into another tab's folder: the shell copies / moves; this pane stays where it is (no queue)
-                DropAt::Into(_, path) if self.ok.get() => {
+            let target = self.at(pt);
+            drop_diag(format!("DROP target={target:?} ok={} keys={:#x} allowed={:#x} point=({}, {})",
+                self.ok.get(), keys.0, allowed.0, pt.x, pt.y));
+            match target {
+                // another tab or blank list background: the shell copies / moves into that folder; no queue/open.
+                DropAt::Into(_, path) | DropAt::Background(path) | DropAt::Row(path) if self.ok.get() => {
                     let eff = self.relay.settle(&path, pt);
                     image_off(eff); // the drag image goes before a conflict or confirm dialog can come up
                     if eff != DROPEFFECT_NONE {
@@ -2434,7 +2776,7 @@ impl IDropTarget_Impl for PaneDrop_Impl {
                     self.relay.end();
                     return Ok(());
                 }
-                DropAt::Into(..) | DropAt::Refuse => {}
+                DropAt::Into(..) | DropAt::Background(..) | DropAt::Row(..) | DropAt::Refuse => {}
                 DropAt::Open => {
                     self.relay.end();
                     let eff = drop_pick(allowed);
@@ -2542,6 +2884,16 @@ pub(crate) unsafe fn name(pidl: *const ITEMIDLIST, kind: SIGDN) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_drop_policy_is_copy_unless_shift_or_alt() {
+        let allowed = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+        assert_eq!(default_copy_keys(allowed, MODIFIERKEYS_FLAGS(0), false).0, MK_CONTROL.0);
+        assert_eq!(default_copy_keys(allowed, MODIFIERKEYS_FLAGS(MK_SHIFT.0), false).0, MK_SHIFT.0);
+        assert_eq!(default_copy_keys(allowed, MODIFIERKEYS_FLAGS(MK_CONTROL.0), false).0, MK_CONTROL.0);
+        assert_eq!(default_copy_keys(allowed, MODIFIERKEYS_FLAGS(0), true).0, 0);
+        assert_eq!(default_copy_keys(DROPEFFECT_MOVE, MODIFIERKEYS_FLAGS(0), false).0, 0);
+    }
 
     #[test]
     fn follow_list_moves_renamed_folders() {

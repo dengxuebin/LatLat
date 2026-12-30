@@ -163,7 +163,7 @@ pub(crate) unsafe fn organize(src: usize, level: usize, picked: std::result::Res
 
 // Worker thread: dates, one question, the folders, then the move.
 unsafe fn organize_work(srcs: &[String], parent: &str, level: usize, ko: bool) {
-    let warn = |text: String| _ = MessageBoxW(None, &HSTRING::from(text), w!("Grids"), MB_ICONWARNING | MB_SETFOREGROUND);
+    let warn = |text: String| _ = MessageBoxW(None, &HSTRING::from(text), w!("LatLat"), MB_ICONWARNING | MB_SETFOREGROUND);
     let mut items = Vec::with_capacity(srcs.len());
     for s in srcs {
         let Ok(m) = std::fs::metadata(s) else {
@@ -188,7 +188,7 @@ unsafe fn organize_work(srcs: &[String], parent: &str, level: usize, ko: bool) {
     let files: usize = groups.iter().map(|(_, f)| f.len()).sum();
     let ask = HSTRING::from(ask_text(ko, files, &names, undated.len()));
     let flags = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST;
-    if MessageBoxW(None, &ask, w!("Grids"), flags) != IDYES {
+    if MessageBoxW(None, &ask, w!("LatLat"), flags) != IDYES {
         return;
     }
     // only the folders that aren't there yet; any failure: nothing is moved, the ones just made go again
@@ -393,7 +393,7 @@ unsafe fn empty_work(root: &Path, ko: bool) {
     let names: Vec<String> = plan.tops.iter().map(|(p, _)| p.strip_prefix(root).unwrap_or(p).to_string_lossy().into_owned()).collect();
     let ask = HSTRING::from(empty_ask_text(ko, plan.total(), &names, plan.partial));
     let flags = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST;
-    if MessageBoxW(None, &ask, w!("Grids"), flags) != IDYES {
+    if MessageBoxW(None, &ask, w!("LatLat"), flags) != IDYES {
         return;
     }
     // anything that turned up meanwhile keeps its folder
@@ -407,7 +407,7 @@ unsafe fn empty_work(root: &Path, ko: bool) {
     if let Err(e) = &op {
         if e.code() != COPYENGINE_E_USER_CANCELLED && e.code() != ERROR_CANCELLED.to_hresult() {
             let warn = format!("{}{}", tr("Removing failed: ", "지우지 못했습니다: "), e.message());
-            _ = MessageBoxW(None, &HSTRING::from(warn), w!("Grids"), MB_ICONWARNING | MB_SETFOREGROUND);
+            _ = MessageBoxW(None, &HSTRING::from(warn), w!("LatLat"), MB_ICONWARNING | MB_SETFOREGROUND);
         }
     }
     if aborted {
@@ -517,7 +517,7 @@ mod tests {
     #[test]
     fn empty_folder_plan() {
         use windows::Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL};
-        let root = std::env::temp_dir().join(format!("grids-empty-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("latlat-empty-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&root);
         let mk = |p: &str| std::fs::create_dir_all(root.join(p)).unwrap();
         let file = |p: &str| std::fs::write(root.join(p), b"x").unwrap();

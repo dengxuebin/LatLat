@@ -10,6 +10,7 @@ pub(crate) const ID_EDIT: i32 = 104;
 pub(crate) const ID_OPEN_IN: i32 = 105;
 pub(crate) const ID_FILTER: i32 = 106;
 pub(crate) const ID_FAV: i32 = 107; // ☆+ / ★: add or remove the pane's folder from favourites
+pub(crate) const ID_REFRESH: i32 = 108; // refresh the pane's Explorer view (F5)
 // top toolbar buttons (children of the main window)
 pub(crate) const ID_TB_LAYOUT: i32 = 201;
 pub(crate) const ID_TB_SAVE: i32 = 202;
@@ -42,18 +43,23 @@ pub(crate) const ID_FOLLOW: usize = 1110;
 pub(crate) const ID_TABS: usize = 1111;
 pub(crate) const ID_KEY_TIPS: usize = 1112; // view menu: shortcut tips on the status line after a mouse action
 pub(crate) const ID_TREE_QUICK: usize = 1113; // view menu: Explorer's Quick access (pinned folders) atop the folder tree
-pub(crate) const ID_BRING_HERE: usize = 1114; // view menu: called from another virtual desktop, Grids comes to it (window_ui.rs)
-pub(crate) const ID_TO_MOUSE: usize = 1115; // view menu: Win+Alt+E brings Grids to the monitor with the mouse (window_ui.rs)
+pub(crate) const ID_BRING_HERE: usize = 1114; // view menu: called from another virtual desktop, LatLat comes to it (window_ui.rs)
+pub(crate) const ID_TO_MOUSE: usize = 1115; // view menu: Win+Alt+E brings LatLat to the monitor with the mouse (window_ui.rs)
 pub(crate) const ID_CTRL_HINTS: usize = 1116; // view menu: Ctrl held alone shows each visible button's shortcut (keyboard.rs)
 pub(crate) const ID_DLGJUMP: usize = 1140;
-pub(crate) const ID_CTXMENU: usize = 1145; // view menu: "Open in Grids" in Explorer's right-click menu
+pub(crate) const ID_CTXMENU: usize = 1145; // view menu: "Open in LatLat" in Explorer's right-click menu
 pub(crate) const ID_AUTOSTART: usize = 1146; // view menu: start with Windows, minimized
-pub(crate) const ID_DEFOPEN: usize = 1148; // view menu: folders open in Grids instead of Explorer (shellx.rs)
+pub(crate) const ID_DEFOPEN: usize = 1148; // view menu: folders open in LatLat instead of Explorer (shellx.rs)
 pub(crate) const ID_UPDATES: usize = 1150; // view menu: check for updates
 pub(crate) const ID_STAR: usize = 1151; // view menu: star on GitHub
 pub(crate) const ID_TOUR: usize = 1152; // view menu: the getting started tour again
 pub(crate) const ID_TRAY: usize = 1153; // view menu: minimize to the notification area (tray.rs)
-pub(crate) const HOME: &str = "https://github.com/efww/grids";
+pub(crate) const ID_THEME_MENU: usize = 1160; // View > Colour theme submenu
+pub(crate) const ID_THEME_CLASSIC: usize = 1161;
+pub(crate) const ID_THEME_ONE: usize = 1162;
+pub(crate) const ID_THEME_NORD: usize = 1163;
+pub(crate) const ID_THEME_DRACULA: usize = 1164;
+pub(crate) const HOME: &str = "https://github.com/dengxuebin/LatLat";
 pub(crate) const ID_ACCENT: usize = 1400; // + preset index
 pub(crate) const ID_ACCENT_PICK: usize = 1410;
 pub(crate) const ID_ACCENT_SYS: usize = 1411; // selection colour: follow Windows' accent colour
@@ -66,7 +72,7 @@ pub(crate) const TIMER_FILTER: usize = 2;
 pub(crate) const TIMER_REVEAL: usize = 3;
 pub(crate) const TIMER_SETTLE: usize = 4; // on a pane: narrow column widths going back on after a folder change
 pub(crate) const TIMER_SPIN: usize = 6; // on a pane: next frame of the F5 spin
-pub(crate) const TIMER_FOCUS: usize = 5; // after a click brought Grids back: that click is handled, focus still nowhere?
+pub(crate) const TIMER_FOCUS: usize = 5; // after a click brought LatLat back: that click is handled, focus still nowhere?
 pub(crate) const TIMER_LOAD: usize = 8; // on a pane: a slow folder's bar shows, then its next frame
 pub(crate) const TIMER_TREE_SYNC: usize = 7; // on main: the folder tree follows the active pane's folder, once moves pause
 pub(crate) const TIMER_PANE_LOAD: usize = 9; // on main: the next new pane waiting its turn opens its first folder
@@ -116,7 +122,7 @@ pub(crate) const LIGHT: Palette = Palette {
     line: 0xE4E0D8,
     pill: 0xF4F2EE,
     text: 0x2A2825,
-    sub: 0x7C776F,
+    sub: 0x716C64,
     warn: 0xC42B1C,
     accents: [("하늘", 0x8DB5E8), ("그레이", 0xC5C5C5), ("라벤더", 0xA99BE0), ("세이지", 0x8CC5A8), ("피치", 0xEFAE92), ("로즈", 0xE7A1B5)],
 };
@@ -129,8 +135,77 @@ pub(crate) const DARK: Palette = Palette {
     text: 0xE6E8EB,
     sub: 0x9AA0A8,
     warn: 0xFF6B6B,
-    accents: [("하늘", 0x4C6FA8), ("그레이", 0x4B4B4B), ("라벤더", 0x6A5AA8), ("세이지", 0x3E8676), ("피치", 0xA8624A), ("로즈", 0xA65A78)],
+    accents: [("하늘", 0x4C6FA8), ("그레이", 0x4B4B4B), ("라벤더", 0x6A5AA8), ("세이지", 0x3E8176), ("피치", 0xA8624A), ("로즈", 0xA65A78)],
 };
+
+
+pub(crate) const ONE_LIGHT: Palette = Palette {
+    bg: 0xFAFAFA,
+    card: 0xFFFFFF,
+    line: 0xE5E5E6,
+    pill: 0xF1F1F1,
+    text: 0x383A42,
+    sub: 0x5B5F6A,
+    warn: 0xE45649,
+    accents: [("하늘", 0x006A9E), ("그레이", 0xA0A1A7), ("라벤더", 0xA626A4), ("세이지", 0x50A14F), ("피치", 0x986801), ("로즈", 0xED6352)],
+};
+
+pub(crate) const ONE_DARK: Palette = Palette {
+    bg: 0x21252B,
+    card: 0x282C34,
+    line: 0x3E4451,
+    pill: 0x2C313A,
+    text: 0xABB2BF,
+    sub: 0x9AA3B2,
+    warn: 0xE06C75,
+    accents: [("하늘", 0x61AFEF), ("그레이", 0x5C6370), ("라벤더", 0xC678DD), ("세이지", 0x98C379), ("피치", 0xD19A66), ("로즈", 0xE06C75)],
+};
+
+pub(crate) const NORD_LIGHT: Palette = Palette {
+    bg: 0xECEFF4,
+    card: 0xFFFFFF,
+    line: 0xD8DEE9,
+    pill: 0xE5E9F0,
+    text: 0x2E3440,
+    sub: 0x4C566A,
+    warn: 0xBF616A,
+    accents: [("하늘", 0x8CA7C8), ("그레이", 0xA3AAB8), ("라벤더", 0xB48EAD), ("세이지", 0x7A9B78), ("피치", 0xD08770), ("로즈", 0xA94650)],
+};
+
+pub(crate) const NORD_DARK: Palette = Palette {
+    bg: 0x2E3440,
+    card: 0x3B4252,
+    line: 0x4C566A,
+    pill: 0x434C5E,
+    text: 0xECEFF4,
+    sub: 0xD8DEE9,
+    warn: 0xBF616A,
+    accents: [("하늘", 0x88C0D0), ("그레이", 0x616E88), ("라벤더", 0xB48EAD), ("세이지", 0xA3BE8C), ("피치", 0xD08770), ("로즈", 0xB75869)],
+};
+
+pub(crate) const DRACULA_LIGHT: Palette = Palette {
+    bg: 0xF8F7FC,
+    card: 0xFFFFFF,
+    line: 0xE3E0EF,
+    pill: 0xF0EEF8,
+    text: 0x282A36,
+    sub: 0x56586A,
+    warn: 0xD13B45,
+    accents: [("하늘", 0x337C98), ("그레이", 0x9698A8), ("라벤더", 0x9060C4), ("세이지", 0x2F704F), ("피치", 0x96541E), ("로즈", 0xB4448D)],
+};
+
+pub(crate) const DRACULA_DARK: Palette = Palette {
+    bg: 0x282A36,
+    card: 0x343746,
+    line: 0x44475A,
+    pill: 0x383A4A,
+    text: 0xF8F8F2,
+    sub: 0xC9C9D3,
+    warn: 0xFF5555,
+    accents: [("하늘", 0x8BE9FD), ("그레이", 0x6272A4), ("라벤더", 0xBD93F9), ("세이지", 0x50FA7B), ("피치", 0xFFB86C), ("로즈", 0xFF79C6)],
+};
+
+pub(crate) static THEME_ID: AtomicUsize = AtomicUsize::new(0); // 0 Classic, 1 One, 2 Nord, 3 Dracula
 
 pub(crate) static DARK_ON: AtomicBool = AtomicBool::new(false);
 pub(crate) static KO: AtomicBool = AtomicBool::new(false);
@@ -150,7 +225,7 @@ pub(crate) fn tr(en: &'static str, ko: &'static str) -> &'static str {
 
 pub(crate) const ACCENT_EN: [&str; 6] = ["Sky", "Gray", "Lavender", "Sage", "Peach", "Rose"];
 
-// The colours Grids paints with now: Windows' own under high contrast, else the light or dark theme.
+// The colours LatLat paints with now: Windows' own under high contrast, else the light or dark theme.
 pub(crate) fn pal() -> Palette {
     match hc_colors() {
         Some(c) => hc_palette(&c),
@@ -160,14 +235,15 @@ pub(crate) fn pal() -> Palette {
 
 // The saved theme's palette, whatever is on screen: selection colour presets, menu ticks, colour labels.
 pub(crate) fn theme_pal(dark: bool) -> &'static Palette {
-    if dark {
-        &DARK
-    } else {
-        &LIGHT
+    match THEME_ID.load(Ordering::Relaxed).min(3) {
+        1 => if dark { &ONE_DARK } else { &ONE_LIGHT },
+        2 => if dark { &NORD_DARK } else { &NORD_LIGHT },
+        3 => if dark { &DRACULA_DARK } else { &DRACULA_LIGHT },
+        _ => if dark { &DARK } else { &LIGHT },
     }
 }
 
-// Windows high contrast (Settings > Accessibility > Contrast themes): Grids' own chrome takes the theme's
+// Windows high contrast (Settings > Accessibility > Contrast themes): LatLat' own chrome takes the theme's
 // system colours, in pairs, instead of its palette. Saved settings (dark, accent) are left alone.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub(crate) struct SysColors {
@@ -237,7 +313,7 @@ pub(crate) fn rel_lum(c: u32) -> f64 {
     0.2126 * lin(c >> 16 & 0xFF) + 0.7152 * lin(c >> 8 & 0xFF) + 0.0722 * lin(c & 0xFF)
 }
 
-// Windows' accent colour (Settings > Personalization > Colors) as Grids shows it, light theme then dark;
+// Windows' accent colour (Settings > Personalization > Colors) as LatLat shows it, light theme then dark;
 // NO_SYS until read, or where Windows gives none (black is a colour, so not 0).
 pub(crate) const NO_SYS: u32 = u32::MAX;
 static SYS_ACCENT: [AtomicU32; 2] = [const { AtomicU32::new(NO_SYS) }; 2];
@@ -329,7 +405,7 @@ pub(crate) fn on_color(bg: u32) -> u32 {
 }
 
 fn plain_on_color(bg: u32) -> u32 {
-    if luma(bg) > 160.0 {
+    if contrast(INK, bg) >= contrast(0xFFFFFF, bg) {
         INK
     } else {
         0xFFFFFF
@@ -347,6 +423,7 @@ pub(crate) fn glyph(id: i32) -> &'static str {
         ID_BACK => "\u{E72B}",
         ID_FWD => "\u{E72A}",
         ID_UP => "\u{E74A}",
+        ID_REFRESH => "\u{E72C}",
         ID_OPEN_IN => "\u{E8AB}",
         ID_TB_LAYOUT => "\u{E8A9}",
         ID_TB_SAVE => "\u{E74E}",
@@ -377,6 +454,7 @@ Ctrl+P\tGo to an open folder: type part of its name or path, ↑/↓ choose, Ent
 Alt+Shift+← / → / ↑ / ↓\tPane to the left / right / above / below\n\
 Ctrl+Alt+Shift+← / → / ↑ / ↓\tSwap the active pane with the one to the left / right / above / below (folder, history and selection stay; also in the ⇄ menu)\n\
 Ctrl+Alt+← / → / ↑ / ↓\tMove the active pane's splitter that way (hold to keep going; the panes follow on release)\n\
+Ctrl+Alt+Num+ / Ctrl+Alt+Num*\tSplit the active pane left-right / top-bottom (existing panes stay; up to 16 panes)\n\
 Alt+← / Alt+→\tBack / forward\n\
 Alt+↑\tParent folder\n\
 Alt+PgDn / Alt+PgUp\tNext / previous folder in the same parent folder (Explorer's order; the status line shows which one, e.g. Folder 4/12)\n\
@@ -402,9 +480,9 @@ Num*\tInvert the selection\n\
 Num/\tRestore the earlier selection in this folder: the items selected before a stray click, Esc or a trip to another folder (again: back to the one before; also T in the ⇄ menu)\n\
 Shift+F2\tCompare with another pane's folder: the files only on one side or newer there are selected in both panes (by name, size and date modified; then Ctrl+M, C copies them; also I in the ⇄ menu)\n\
 Insert\tSelect or deselect the focused item and move to the next (hold to mark several in a row)\n\
-Ctrl+F\tFilter (*.pdf;*.txt or part of a name; folders always show)\n\
-Alt+↓ in the filter\tFile types: pictures, videos, documents ... (or click the filter's icon)\n\
-Ctrl+Shift+F\tSearch the whole PC with Everything, while it runs (or the orange magnifier): ↑/↓ choose, Enter shows the item in the active pane, Ctrl+Enter opens a folder, Alt+O only under this folder\n\
+Ctrl+F\tUse the selected Filter mode: Everything mode searches this folder and its subfolders with Everything; Current mode filters only this folder\n\\
+Alt+↓ in the filter\tFilter mode (Everything / Current) and file types (or click the filter's icon)\n\\
+Ctrl+Shift+F\tSearch the whole PC with Everything by default, in its own popup (Alt+O limits this popup to the active folder): ↑/↓ choose, Enter shows the item in the active pane, Ctrl+Enter opens a folder\n\\
 Ctrl+T / Ctrl+W\tNew tab (same folder) / close tab, with tabs on (View menu)\n\
 Ctrl+K\tDuplicate the current tab\n\
 Ctrl+Shift+T\tReopen the last closed tab at its old place (again: the one before it)\n\
@@ -418,17 +496,17 @@ Shift+F7\tNew text file (named, selected and ready to rename)\n\
 Ctrl+F7\tMove the selected items into a new folder named after them, ready to rename (Ctrl+Z moves them back)\n\
 Shift+F5\tCopy the selected items next to them with the date and time added: Report.docx → Report (2026-11-27 14.30).docx (Ctrl+Z removes the copies)\n\
 F6 / Shift+F6\tMove between file list, address bar, filter, folder tree and the top toolbar (on the toolbar: ←/→ pick, Enter press, Shift+F10 drive / Recycle Bin menu, Esc back to the list)\n\
-Enter / Esc\tApply / cancel the address or filter\n\
+Enter / Esc\tAddress bar: go / cancel; Filter: Everything mode opens the selected result, Current mode returns to the file list; Esc clears the query\n\
 Ctrl+H\tShow hidden files\n\
-F3, Space\tQuick preview of the focused file: pictures, text and code, Markdown, CSV tables, Office / PDF / HTML / mail (files up to 10 MB), HWP / HWPX, ZIP contents, folders; anything else as a card of facts (arrows or the wheel: previous / next file without closing; on long text the wheel scrolls first and moves on past the end; PgUp / PgDn: scroll; Enter on an online-only cloud file: download it and preview; Esc: close, also while it is still opening)\n\
+F3, Space\tQuick preview of the focused file; in Filter's Everything mode results, click a result to select it and Space previews it without leaving this folder (Enter opens its folder): pictures, text and code, Markdown, CSV tables, Office / PDF / HTML / mail (files up to 10 MB), HWP / HWPX, ZIP contents, folders; anything else as a card of facts (arrows or the wheel: previous / next file without closing; on long text the wheel scrolls first and moves on past the end; PgUp / PgDn: scroll; Enter on an online-only cloud file: download it and preview; Esc: close, also while it is still opening)\n\
 Del / Shift+Del, F2\tIn the preview: the file shown to the Recycle Bin / deleted for good (Windows asks as in Explorer; the preview moves on to the next file), or renamed in its header (Enter / Esc)\n\
 Ctrl+wheel, Ctrl+= / Ctrl+- / Ctrl+0\tIn the preview: zoom a picture or PDF in / out (the wheel zooms on the cursor) / back to fit; zoomed in, drag it or its scrollbars to move around\n\
 Ctrl+V\tWith a copied picture (screenshot, browser image): save it here as a PNG file; with copied text: save it as a text file named after its first line, ready to rename\n\
 Alt / F10\tView menu (Alt pressed and let go alone): settings, change layout, light / dark theme, language, help; ↑/↓ and Enter to choose, Esc to close\n\
 Ctrl\tHeld alone for about a second: every button, field and pane number on screen shows its shortcut as a keycap, gone when Ctrl is let go (View > Hold Ctrl to show shortcut hints)\n\
 F1\tHelp (opens the README on GitHub)\n\
-Win+Alt+E\tBring Grids to front from any app (again: minimize)\n\
-Ctrl+Alt+G\tIn another app's Open / Save dialog: jump to a folder open in Grids\n\
+Win+Alt+E\tBring LatLat to front from any app (again: minimize)\n\
+Ctrl+Alt+G\tIn another app's Open / Save dialog: jump to a folder open in LatLat\n\
 F2, Del, Ctrl+C/X/V, F5\tSame as Explorer\n\
 F2\tWhile renaming in a pane: select the name without its extension → the whole name → only the extension, in turn (a folder, or a name whose extension isn't shown, keeps the whole name)\n\n\
 Address bar: click a folder in the path to go there; click a › to list the folders inside; click the current folder or empty space, or press Ctrl+L, to type a path; drag the folder icon in front to drop the current folder into another app, Explorer, the desktop or another pane's header\n\
@@ -438,11 +516,11 @@ Save (Ctrl+S): overwrite the current session file; green dot = unsaved layout ch
 Load (Ctrl+O): pick a saved session by its layout preview; point at a card for its ✕ to delete it, or right-click it to rename, delete or put a shortcut to it on the desktop\n\
 Drive buttons (C, D …): open that drive in the active pane; its drive is underlined; right-click: the drive menu as in Explorer (Eject, Properties …); drop files on one to copy / move them there as in Explorer (same drive moves; Ctrl copies, Shift moves), or on the Recycle Bin button to delete them (Shift: for good)\n\
 Double-click a splitter: split evenly\n\
-Update button (blue, top right): a newer Grids is out; click to restart into it (settings, folders and sessions stay)\n\
+Update button (blue, top right): a newer LatLat is out; click to restart into it (settings, folders and sessions stay)\n\
 Pane header: right-click for a colour label (saved with the session); double-click to maximize / restore the pane; drop a folder on it to open it there (a file: its folder)\n\
 Tabs: click to switch, × or middle-click to close, + or double-click the empty strip for a new tab, right-click to duplicate, move left / right, close or reopen a closed tab; drop files on another tab to copy / move them into its folder as in Explorer (Ctrl copies, Shift moves)\n\
-Arguments: grids.exe C:\\a D:\\b ... or grids.exe work.grids\n\
-If Grids is already running, they open in that window.";
+Arguments: latlat.exe C:\\a D:\\b ... or latlat.exe work.grids\n\
+If LatLat is already running, they open in that window.";
 
 pub(crate) const KEYS_KO: &str = "Ctrl+Tab / Ctrl+Shift+Tab\t다음 / 이전 패널\n\
 Ctrl+1 … Ctrl+9\t1~9번 패널로 이동 (패널 머리줄 왼쪽의 번호, 아주 좁은 패널에서는 생략)\n\
@@ -450,6 +528,7 @@ Ctrl+P\t열어 둔 폴더로 가기: 이름이나 경로 일부를 입력, ↑/�
 Alt+Shift+← / → / ↑ / ↓\t왼쪽·오른쪽·위·아래 패널로 이동\n\
 Ctrl+Alt+Shift+← / → / ↑ / ↓\t지금 패널을 왼쪽·오른쪽·위·아래 패널과 자리 바꾸기 (폴더·방문 기록·선택 유지, ⇄ 메뉴에도 있음)\n\
 Ctrl+Alt+← / → / ↑ / ↓\t지금 패널의 경계선을 그쪽으로 옮기기 (누르고 있으면 계속, 손을 떼면 패널이 맞춰짐)\n\
+Ctrl+Alt+Num+ / Ctrl+Alt+Num*\t현재 패널을 좌우 / 위아래로 나누기 (기존 패널 유지, 최대 16개)\n\
 Alt+← / Alt+→\t뒤로 / 앞으로\n\
 Alt+↑\t상위 폴더\n\
 Alt+PgDn / Alt+PgUp\t같은 상위 폴더 안의 다음 / 이전 폴더 (탐색기 순서, 상태줄에 '폴더 4/12'처럼 몇 번째인지 표시)\n\
@@ -475,9 +554,9 @@ Num*\t선택 반전\n\
 Num/\t이 폴더의 이전 선택 되살리기: 잘못 누른 클릭·Esc·다른 폴더에 다녀오기 전에 골라 둔 항목 (다시 누르면 그 전 선택으로, ⇄ 메뉴 T도 같음)\n\
 Shift+F2\t다른 패널 폴더와 비교: 한쪽에만 있거나 더 새 파일을 양쪽 패널에서 선택 (이름·크기·수정한 날짜 기준, 이어서 Ctrl+M, C로 복사, ⇄ 메뉴 I도 같음)\n\
 Insert\t포커스한 항목 선택·해제 후 다음 항목으로 (누르고 있으면 연달아 선택)\n\
-Ctrl+F\t필터 (*.pdf;*.txt 또는 이름 일부, 폴더는 항상 표시)\n\
-필터 칸에서 Alt+↓\t파일 종류: 사진·동영상·문서 … (필터 칸 아이콘 클릭도 가능)\n\
-Ctrl+Shift+F\tEverything으로 PC 전체 검색, Everything이 실행 중일 때 (주황 돋보기도 가능): ↑/↓ 고르기, Enter는 지금 패널에서 그 항목 보기, Ctrl+Enter는 폴더 열기, Alt+O는 이 폴더 아래에서만\n\
+Ctrl+F\t선택한 Filter mode에 따라 검색: Everything 모드는 현재 폴더와 하위 폴더를 검색, Current 모드는 현재 폴더의 파일 목록만 필터링\n\\
+필터 칸에서 Alt+↓\tFilter mode(Everything / Current) 및 파일 종류 (필터 칸 아이콘 클릭도 가능)\n\\
+Ctrl+Shift+F\tEverything으로 PC 전체 검색 (기본값, 별도 창; Alt+O는 이 창의 검색 범위를 현재 폴더로 제한): ↑/↓ 결과 선택, Enter 해당 폴더에서 표시, Ctrl+Enter 폴더 열기\n\\
 Ctrl+T / Ctrl+W\t새 탭(같은 폴더) / 탭 닫기, 탭을 켰을 때 (보기 메뉴)\n\
 Ctrl+K\t지금 탭 복제\n\
 Ctrl+Shift+T\t마지막으로 닫은 탭을 원래 자리에 다시 열기 (다시 누르면 그 전에 닫은 탭)\n\
@@ -491,17 +570,17 @@ Shift+F7\t새 텍스트 파일 (이름 짓기 바로 시작)\n\
 Ctrl+F7\t선택한 항목을 공통 이름의 새 폴더로 묶고 이름 짓기 바로 시작 (Ctrl+Z로 이동 되돌리기)\n\
 Shift+F5\t선택한 항목 옆에 날짜·시각을 붙인 사본 만들기: 보고서.docx → 보고서 (2026-11-27 14.30).docx (Ctrl+Z로 사본 지우기)\n\
 F6 / Shift+F6\t파일 목록·주소창·필터·폴더 트리·상단 도구줄 사이 이동 (도구줄에서 ←/→ 고르기, Enter 누르기, Shift+F10 드라이브·휴지통 메뉴, Esc 목록으로)\n\
-Enter / Esc\t주소창·필터 적용 / 취소\n\
+Enter / Esc\t주소창: 이동 / 취소; Filter: Everything 모드는 선택한 결과 열기, Current 모드는 파일 목록으로 이동; Esc는 검색어 지우기\n\
 Ctrl+H\t숨김 파일 표시\n\
-F3, Space\t포커스한 파일 빠른 미리보기: 사진, 텍스트·코드, 마크다운, CSV 표, Office·PDF·HTML·메일(10 MB까지), HWP·HWPX, ZIP 목록, 폴더. 나머지는 정보 카드 (방향키·휠: 닫지 않고 이전·다음 파일, 긴 텍스트에서는 휠이 먼저 스크롤하고 끝에서 넘어감, PgUp/PgDn: 스크롤, 온라인 전용 클라우드 파일에서 Enter: 내려받아 미리보기, Esc: 닫기, 여는 중에도 바로)\n\
+F3, Space\t포커스한 파일 빠른 미리보기. Filter의 Everything 모드 결과에서는 항목을 클릭해 선택한 뒤 Space로 현재 폴더를 벗어나지 않고 미리보기 (Enter는 해당 폴더로 이동): 사진, 텍스트·코드, 마크다운, CSV 표, Office·PDF·HTML·메일(10 MB까지), HWP·HWPX, ZIP 목록, 폴더. 나머지는 정보 카드 (방향키·휠: 닫지 않고 이전·다음 파일, 긴 텍스트에서는 휠이 먼저 스크롤하고 끝에서 넘어감, PgUp/PgDn: 스크롤, 온라인 전용 클라우드 파일에서 Enter: 내려받아 미리보기, Esc: 닫기, 여는 중에도 바로)\n\
 Del / Shift+Del, F2\t미리보기에서: 보고 있는 파일을 휴지통으로 / 완전히 삭제 (탐색기처럼 Windows가 확인, 미리보기는 다음 파일로), 또는 머리줄에서 이름 바꾸기 (Enter / Esc)\n\
 Ctrl+휠, Ctrl+= / Ctrl+- / Ctrl+0\t미리보기에서: 사진·PDF 확대 / 축소 (휠은 커서 위치 기준) / 화면에 맞춤, 확대한 상태에서는 끌거나 스크롤바로 이동\n\
 Ctrl+V\t복사한 그림(스크린샷, 브라우저 이미지)이 있으면 이 폴더에 PNG 파일로 저장, 복사한 글은 텍스트 파일로 저장(첫 줄이 이름, 바로 이름 바꾸기)\n\
 Alt / F10\t보기 메뉴 (Alt는 혼자 눌렀다 떼기): 설정, 레이아웃 바꾸기, 라이트/다크 테마, 언어, 도움말. ↑/↓와 Enter로 고르고 Esc로 닫기\n\
 Ctrl\t혼자 1초쯤 누르고 있기: 화면의 버튼·칸·패널 번호마다 단축키가 키캡으로 뜨고, Ctrl을 떼면 사라짐 (보기 > Ctrl을 길게 눌러 단축키 보기)\n\
 F1\t도움말 (GitHub README 열기)\n\
-Win+Alt+E\t어디서나 Grids 앞으로 (다시 누르면 최소화)\n\
-Ctrl+Alt+G\t다른 앱의 열기·저장 대화 상자에서: Grids에 열린 폴더로 이동\n\
+Win+Alt+E\t어디서나 LatLat 앞으로 (다시 누르면 최소화)\n\
+Ctrl+Alt+G\t다른 앱의 열기·저장 대화 상자에서: LatLat에 열린 폴더로 이동\n\
 F2, Del, Ctrl+C/X/V, F5\t탐색기와 동일\n\
 F2\t패널에서 이름 바꾸는 중: 누를 때마다 확장명 뺀 이름 → 이름 전체 → 확장명만 차례로 선택 (폴더나 확장명이 안 보이는 이름은 전체 선택 그대로)\n\n\
 주소 칸: 경로의 폴더를 누르면 그리로 이동, › 를 누르면 그 안의 폴더 목록, 현재 폴더·빈 곳을 누르거나 Ctrl+L이면 경로 입력, 맨 앞 폴더 아이콘을 끌면 지금 폴더를 다른 앱·탐색기·바탕 화면·다른 패널 머리줄에 놓을 수 있음\n\
@@ -511,8 +590,8 @@ F2\t패널에서 이름 바꾸는 중: 누를 때마다 확장명 뺀 이름 →
 불러오기 (Ctrl+O): 저장한 세션을 배치 미리보기로 보고 한 번 클릭, 카드에 마우스를 올리면 ✕로 삭제, 오른쪽 클릭으로 이름 바꾸기·삭제·바탕 화면 바로 가기 만들기\n\
 드라이브 버튼 (C, D …): 지금 패널에서 그 드라이브 열기, 지금 패널의 드라이브에 밑줄, 오른쪽 클릭: 탐색기와 같은 드라이브 메뉴(꺼내기·속성 …), 파일을 끌어다 놓으면 탐색기처럼 그 드라이브로 복사·이동(같은 드라이브는 이동, Ctrl 복사·Shift 이동), 휴지통 버튼에 놓으면 휴지통으로(Shift: 영구 삭제)\n\
 스플리터 더블클릭: 균등 분할\n\
-업데이트 버튼 (파란색, 오른쪽 위): 새 Grids가 나옴, 누르면 재시작해 업데이트 (설정·폴더·세션 유지)\n\
+업데이트 버튼 (파란색, 오른쪽 위): 새 LatLat가 나옴, 누르면 재시작해 업데이트 (설정·폴더·세션 유지)\n\
 패널 머리줄: 오른쪽 클릭 = 패널 색 라벨 (세션에 저장), 더블클릭 = 크게 보기 / 복원, 폴더를 끌어다 놓으면 그 패널에서 열기 (파일은 그 파일이 든 폴더)\n\
 탭: 클릭 = 전환, × 또는 가운데 클릭 = 닫기, + 또는 탭 줄 빈 곳 더블클릭 = 새 탭, 오른쪽 클릭 = 복제·왼쪽/오른쪽으로 옮기기·닫기·닫은 탭 다시 열기, 파일을 다른 탭에 끌어다 놓으면 탐색기처럼 그 탭 폴더로 복사·이동(Ctrl 복사·Shift 이동)\n\
-실행 인자: grids.exe C:\\a D:\\b ... 또는 grids.exe 작업.grids\n\
+실행 인자: latlat.exe C:\\a D:\\b ... 또는 latlat.exe 작업.grids\n\
 이미 실행 중이면 그 창에서 엽니다.";

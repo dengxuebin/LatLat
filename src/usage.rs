@@ -301,7 +301,7 @@ pub(crate) unsafe fn open_usage(i: usize) {
     let at = fit(RECT { left: cx, top: cy, right: cx + w, bottom: cy + gh }, work);
     // hidden until a screen reader has its role, name and keys, so the first thing it reads is the list
     let style = WS_POPUP;
-    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("GridsUsage"), w!(""), style, at.left, at.top, w, gh, Some(main), None, None, None) else { return };
+    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("LatLatUsage"), w!(""), style, at.left, at.top, w, gh, Some(main), None, None, None) else { return };
     let square = DWMWCP_DONOTROUND;
     _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &square as *const _ as _, 4);
     ui(|u| *u = UsageUi { h, prev, pane: i, rows, w, ..Default::default() });
@@ -396,7 +396,7 @@ pub(crate) unsafe fn usage_close(back: bool) {
     }
 }
 
-// A click anywhere else in Grids closes it (another app may take the focus meanwhile: the counts go on).
+// A click anywhere else in LatLat closes it (another app may take the focus meanwhile: the counts go on).
 pub(crate) unsafe fn usage_click_away(at: HWND) {
     if ui(|u| !u.h.0.is_null() && at != u.h) { usage_close(false) }
 }
@@ -559,7 +559,7 @@ pub(crate) extern "system" fn usage_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPAR
                     _ = InvalidateRect(Some(h), None, false);
                 }
             }
-            // another Grids window took over: close; another app: stay, the counting goes on
+            // another LatLat window took over: close; another app: stay, the counting goes on
             WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => {
                 let to = HWND(lp.0 as _);
                 if !to.0.is_null() && GetWindowThreadProcessId(to, None) == GetCurrentThreadId() {

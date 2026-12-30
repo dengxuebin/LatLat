@@ -363,9 +363,13 @@ pub(crate) fn tab_hit(strip: RECT, n: usize, cur: usize, x: i32, y: i32, dpi: i3
 pub(crate) enum DropAt {
     // another tab, of a folder on disk or a share: into that folder, as onto the folder in Explorer
     Into(usize, String),
+    // blank space in the Explorer list: into the folder currently displayed by this pane (the row's parent)
+    Background(String),
+    // a folder row in the Explorer list: into that child folder, as in the native Shell view
+    Row(String),
     // another tab of a shell place (This PC, a library, the Recycle Bin …): nothing, rather than opening here
     Refuse,
-    // the current tab, '+', the strip's empty end, the fields and buttons, tabs off: opened in this pane (#36)
+    // the current tab, '+', the strip's empty end, the fields and buttons: open the dropped folder in this pane (#36)
     Open,
 }
 
@@ -384,6 +388,12 @@ pub(crate) fn drop_at(hit: Option<TabHit>, cur: usize, tabs: &[String]) -> DropA
         },
         _ => DropAt::Open,
     }
+}
+
+/// A blank body-area hit targets the directory currently displayed by the pane.
+/// Non-filesystem shell places and item rows keep their existing Explorer/header behaviour.
+pub(crate) fn background_drop(path: &str, in_view: bool, is_background: bool) -> Option<DropAt> {
+    (in_view && is_background && disk_folder(path)).then(|| DropAt::Background(path.to_string()))
 }
 
 // What the mouse shades in a pane's header: a tab, the current tab's ×, '+', or the filter pill's file-type icon.

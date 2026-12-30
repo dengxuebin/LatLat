@@ -6,6 +6,7 @@ use crate::*;
 pub(crate) struct Pane {
     pub(crate) hwnd: HWND,
     pub(crate) eb: IExplorerBrowser,
+    pub(crate) drop_list: HWND, // deepest Explorer list window with LatLat's OLE drop target installed
     pub(crate) cookie: u32,
     pub(crate) disp: String,
     pub(crate) pending: Option<String>, // columns to put on when the next folder shows (session restore, open in)
@@ -19,7 +20,7 @@ pub(crate) struct Pane {
     pub(crate) spin: Option<(Instant, Instant)>, // F5: its up arrow spins as ↻ from .0, stopping on a whole turn at .1
     pub(crate) loading: Option<Instant>, // a move under way since then: its bar flows above the list (load_bar)
     pub(crate) load_framed: bool, // its TIMER_LOAD already ticks frames (set on the first shown tick, not re-armed after)
-    // ← / → / ↑ drawn faint with nowhere to go (nav_dim): steps back and forward Grids counts itself, None before the
+    // ← / → / ↑ drawn faint with nowhere to go (nav_dim): steps back and forward LatLat counts itself, None before the
     // first folder; whether it shows the desktop; browse()'s kind while it runs, then the pending move's kind
     pub(crate) hist: Option<(u32, u32)>,
     pub(crate) root: bool,
@@ -64,11 +65,11 @@ pub(crate) struct App {
     pub(crate) sizing: bool, // inside the window's own move/size loop
     pub(crate) was_max: bool, // maximized when last not minimized (saved as such while minimized)
     pub(crate) arranged: Option<RECT>, // snapped to a half or quarter when last shown: that rect (workspace coordinates)
-    pub(crate) place_sig: String, // monitor setup (mon_sig) at the last save; set at start to the one Grids opened on
+    pub(crate) place_sig: String, // monitor setup (mon_sig) at the last save; set at start to the one LatLat opened on
     pub(crate) place_hold: Option<[i32; 5]>, // where Windows left the window when that setup appeared (remember_place)
     pub(crate) place_settle: Option<Instant>, // until then the hold follows the window: Windows may move it in steps
-    pub(crate) saved_ini: String, // grids.ini text last written
-    pub(crate) queued_ini: String, // grids.ini text last handed to the writer (cleared when a write fails)
+    pub(crate) saved_ini: String, // latlat.ini text last written
+    pub(crate) queued_ini: String, // latlat.ini text last handed to the writer (cleared when a write fails)
     pub(crate) ini_seq: u64, // its number: only that write's result counts
     pub(crate) save_after: Option<Instant>, // a failed write: autosave waits until then
     pub(crate) status: StatusLine,
@@ -125,7 +126,7 @@ pub(crate) struct App {
     pub(crate) open_queue: Vec<Vec<String>>,    // second-instance arguments not opened yet, one entry per hand-over (open_queued)
     pub(crate) open_front: bool,                // held back under a dialog: bring it forward once more at the next tick
     pub(crate) lost: usize,                     // missing folders the shown note counts (gone_note)
-    pub(crate) tips_now: u16,                   // shortcut tips (bit = TIP_* action) already shown since Grids started (runtime only)
+    pub(crate) tips_now: u16,                   // shortcut tips (bit = TIP_* action) already shown since LatLat started (runtime only)
     pub(crate) said: Option<Instant>,           // the note (by its end time) last handed to screen readers
     pub(crate) ini_nag: IniNag,                 // "settings won't be kept" warnings waiting / shown (runtime only)
     pub(crate) status_hwnd: HWND,               // the status line control (screen readers); null = the main window paints it
@@ -155,14 +156,14 @@ pub(crate) struct App {
     pub(crate) cloud_mark: HWND,             // the cloud button of the active pane's folder (underlined, not its drive)
     pub(crate) hot_on: bool,                 // Win+Alt+E actually registered (s.hotkey is only the wish)
     pub(crate) tray_on: bool,                // the notification area icon is really there (s.tray is only the wish)
-    pub(crate) focus_keep: HWND,             // focus when Grids last went to the back; coming back puts it there again
-    pub(crate) click_nc: bool,               // the click that is bringing Grids back is outside the client area (title bar)
+    pub(crate) focus_keep: HWND,             // focus when LatLat last went to the back; coming back puts it there again
+    pub(crate) click_nc: bool,               // the click that is bringing LatLat back is outside the client area (title bar)
     pub(crate) focus_wait: bool,             // TIMER_FOCUS running
     pub(crate) shell_q: Vec<Change>,         // folder renames / removals from the shell, waiting for TIMER_SHELL
     pub(crate) quiet: Quiet,                 // started minimized at sign-in, not yet shown (runtime only)
     pub(crate) quiet_max: bool,              // that start was saved maximized: shown maximized
     pub(crate) late: Vec<(usize, String)>,   // panes whose folder could not open at that start, retried when shown
-    pub(crate) menu_burst: Option<Burst>,    // folders from one multi-folder "Open in Grids", one start each (runtime only)
+    pub(crate) menu_burst: Option<Burst>,    // folders from one multi-folder "Open in LatLat", one start each (runtime only)
     pub(crate) load_q: Vec<HWND>,            // new panes still to open their first folder, in turn (TIMER_PANE_LOAD)
     pub(crate) fill_now: bool,               // new panes all open their folders at once (theme switch: no turns)
 }

@@ -133,13 +133,32 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
         String::from_utf16_lossy(&c[..n]).eq_ignore_ascii_case("Edit")
             && view_of::<IShellView>(a).and_then(|v| v.GetWindow().ok()).is_some_and(|v| !v.0.is_null() && IsChild(v, m.hwnd).as_bool())
     };
-    let ctx = KeyCtx { addr, filt, tabs: tabs_on(), panes: app(|x| x.s.panes()), typed_ago, list: &list, in_main: &in_main, renaming: &renaming };
+    // Some Explorer builds deliver key messages to a nested child inside the file view rather than to
+    // DirectUIHWND / SysListView32 itself. Space should still reach Quick Look while focus stays in that view.
+    // The active list's inline rename Edit is deliberately excluded so Space remains part of the file name.
+    let inline_filter = filt
+        && app(|x| x.panes.get(a).and_then(|p| p.as_ref().map(|p| p.hwnd))).is_some_and(ev_inline_for_pane);
+    let space_view = || {
+        if inline_filter {
+            return true;
+        }
+        let Some(sv) = view_of::<IShellView>(a) else { return false };
+        let svh = sv.GetWindow().unwrap_or_default();
+        !svh.0.is_null()
+            && (svh == m.hwnd || IsChild(svh, m.hwnd).as_bool())
+            && !renaming()
+    };
+    let ctx = KeyCtx { addr, filt, tabs: tabs_on(), panes: app(|x| x.s.panes()), typed_ago, list: &list, space_view: &space_view, in_main: &in_main, renaming: &renaming };
     // key_route picks where the key goes; the arms here do it (and say whether it was used)
     match key_route(vk, ctrl, shift, alt, &ctx) {
         KeyRoute::Typing => return !(addr || filt) && shell(),
         KeyRoute::Peek => {
             if !repeat {
-                open_peek(a);
+                if inline_filter {
+                    open_ev_peek(a);
+                } else {
+                    open_peek(a);
+                }
             }
         }
         KeyRoute::CyclePane(d) => {
@@ -181,6 +200,16 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
         }
         KeyRoute::Swap(dx, dy) => swap_dir(dx, dy),
         KeyRoute::Nudge(dx, dy) => nudge_split(dx, dy, repeat),
+        KeyRoute::SplitVertical => {
+            if !repeat {
+                split_active(layout_tree::Axis::Vertical);
+            }
+        }
+        KeyRoute::SplitHorizontal => {
+            if !repeat {
+                split_active(layout_tree::Axis::Horizontal);
+            }
+        }
         KeyRoute::Back => {
             key_used(TIP_BACK);
             browse(a, SBSP_NAVIGATEBACK);
@@ -246,13 +275,21 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
         KeyRoute::Help => open_help(),
         KeyRoute::AddrGo => go_edit(a),
         KeyRoute::FilterApply => {
-            apply_filter(a);
-            focus_view(a);
+            if app(|x| x.s.filter_everything) {
+                open_ev_from_filter(a);
+            } else {
+                apply_filter(a);
+                focus_view(a);
+            }
         }
         KeyRoute::AddrCancel => addr_reset(a, m.hwnd),
         KeyRoute::FilterClear => {
             _ = SetWindowTextW(m.hwnd, w!(""));
-            apply_filter(a);
+            if let Some(pane) = app(|x| x.panes.get(a).and_then(|p| p.as_ref().map(|p| p.hwnd))) {
+                _ = KillTimer(Some(pane), TIMER_FILTER);
+            }
+            apply_filter(a); // also clear the legacy native filter when the box is emptied
+            ev_clear_inline(a);
             focus_view(a);
         }
         KeyRoute::FocusRing => {
@@ -393,7 +430,7 @@ pub(crate) unsafe fn key(m: &MSG) -> bool {
     true
 }
 
-// Where a key goes (Grids' own action, a box's, or the shell view's), as key() then does it. The arms' order is the
+// Where a key goes (LatLat' own action, a box's, or the shell view's), as key() then does it. The arms' order is the
 // behaviour: Ctrl+Shift+F before Ctrl+F, the filter's Alt+↓ before the list's, F5 before Ctrl+F5 ... (key_routes test).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum KeyRoute {
@@ -411,6 +448,8 @@ pub(crate) enum KeyRoute {
     MovePane(i32, i32),
     Swap(i32, i32),
     Nudge(i32, i32),
+    SplitVertical,
+    SplitHorizontal,
     Back,
     Forward,
     Up,
@@ -471,6 +510,7 @@ pub(crate) struct KeyCtx<'a> {
     pub(crate) panes: usize,
     pub(crate) typed_ago: Option<Duration>,
     pub(crate) list: &'a dyn Fn() -> bool,
+    pub(crate) space_view: &'a dyn Fn() -> bool,
     pub(crate) in_main: &'a dyn Fn() -> bool,
     pub(crate) renaming: &'a dyn Fn() -> bool,
 }
@@ -486,10 +526,13 @@ pub(crate) fn key_route(vk: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool, c: 
     };
     let step = |k: VIRTUAL_KEY| if k == VK_NEXT { 1 } else { -1 };
     match vk {
+        // Ctrl+Alt+Num+ / Num* split the active pane left-right / top-bottom.
+        _ if ctrl && alt && !shift && vk == VK_ADD => SplitVertical,
+        _ if ctrl && alt && !shift && vk == VK_MULTIPLY => SplitHorizontal,
         // AltGr comes as Ctrl+Alt: a character (ł, ś, ß, [ ...), never a shortcut. Typing in the boxes, the view's otherwise.
         _ if ctrl && key_types(vk, ctrl, alt) => Typing,
         // Space: preview, as in Finder (F3 too); the preview's own Space closes it
-        VK_SPACE if !ctrl && !shift && !alt && list() && space_peeks(c.typed_ago) => Peek,
+        VK_SPACE if !ctrl && !shift && !alt && (list() || (c.space_view)()) && space_peeks(c.typed_ago) => Peek,
         VK_TAB if ctrl => CyclePane(if shift { -1 } else { 1 }),
         VK_T if ctrl && !shift && !alt && tabs => NewTab,
         // Ctrl+Shift+T: the last closed tab back (a browser's); held, it reopens one
@@ -597,7 +640,7 @@ pub(crate) fn focus_ring(pos: usize, back: bool, tree: bool) -> usize {
     ring[(k + if back { n - 1 } else { 1 }) % n]
 }
 
-// Keys Grids handles itself (Ctrl+Tab, F6, ...) only sync the tree; tree keys (arrows, typing) still navigate.
+// Keys LatLat handles itself (Ctrl+Tab, F6, ...) only sync the tree; tree keys (arrows, typing) still navigate.
 // A key anywhere else drops a mark left over from a tree click that changed nothing (expanding, re-clicking).
 pub(crate) fn tree_input_after(_prev: bool, in_tree: bool, used: bool) -> bool {
     !used && in_tree
@@ -723,7 +766,7 @@ unsafe fn sticky_keys() -> bool {
 }
 
 // TIMER_CTRL_HINT: after the wait the keycaps show if Ctrl alone is still down, the pointer stayed put (no Ctrl+drag
-// or Ctrl+click on its way), Grids itself is in front (no switcher, Everything, shortcut list, preview) and no menu,
+// or Ctrl+click on its way), LatLat itself is in front (no switcher, Everything, shortcut list, preview) and no menu,
 // drag or resize runs; then the same check every HINT_WATCH_MS hides them as soon as one fails, as a Ctrl let go
 // inside a menu's loop or in another app never reaches pre_translate.
 pub(crate) unsafe fn ctrl_hint_tick(main: HWND) {
@@ -782,7 +825,7 @@ unsafe fn hint_targets(main: HWND, dpi: i32) -> Vec<(RECT, String, bool)> {
         let pg = pane_geo_of(h, dpi);
         let at = |r: RECT| RECT { left: r.left + pr.left, top: r.top + pr.top, right: r.right + pr.left, bottom: r.bottom + pr.top };
         let tip = |k: usize| tip_key(tr(PANE_TIPS[k].2 .0, PANE_TIPS[k].2 .1));
-        let field = crumb_field(pg.addr, dpi);
+        let field = crumb_field(pg.addr, pg.refresh, dpi);
         let wants = [
             (pg.num, (i < 9).then(|| format!("Ctrl+{}", i + 1)), false),
             (pg.btn[0], tip(0), false),
@@ -815,7 +858,7 @@ unsafe fn show_ctrl_hints(main: HWND) -> bool {
     let mut w = HINT_WND.get();
     if w.is_invalid() {
         let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let Ok(made) = CreateWindowExW(ex, w!("GridsBar"), w!(""), WS_POPUP, 0, 0, 0, 0, Some(main), None, None, None) else { return false };
+        let Ok(made) = CreateWindowExW(ex, w!("LatLatBar"), w!(""), WS_POPUP, 0, 0, 0, 0, Some(main), None, None, None) else { return false };
         w = made;
         HINT_WND.set(made);
     }

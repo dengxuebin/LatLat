@@ -32,7 +32,7 @@ impl Drop for Busy {
 
 // Cut + paste, drags between panes and big deletes run on the shell's threads in this process, not on JOBS.
 // Each holds a reference on this count while it runs (SHSetInstanceExplorer, as Explorer does), and closing
-// Grids waits for it. A static, so a thread still running after the 30 s give-up never writes into a dead stack.
+// LatLat waits for it. A static, so a thread still running after the 30 s give-up never writes into a dead stack.
 pub(crate) static SHELL_REFS: AtomicI32 = AtomicI32::new(0);
 // A shutdown block reason is up on the main window (WM_QUERYENDSESSION said no).
 pub(crate) static BLOCKING: AtomicBool = AtomicBool::new(false);
@@ -170,7 +170,7 @@ unsafe fn power_request() -> Option<HANDLE> {
     let mut h = POWER_REQ.load(Ordering::Relaxed);
     if h == 0 {
         // shown to an administrator by powercfg /requests; the string is copied, so it need only last the call
-        let why = HSTRING::from(tr("Grids: copying or moving files", "Grids: 파일 복사·이동 중"));
+        let why = HSTRING::from(tr("LatLat: copying or moving files", "LatLat: 파일 복사·이동 중"));
         let ctx = REASON_CONTEXT {
             Version: 0, // POWER_REQUEST_CONTEXT_VERSION
             Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
@@ -209,7 +209,7 @@ pub(crate) unsafe fn awake_tick() {
 }
 
 thread_local! {
-    // joined after the message loop so closing Grids doesn't cut a copy short
+    // joined after the message loop so closing LatLat doesn't cut a copy short
     pub(crate) static JOBS: RefCell<Vec<std::thread::JoinHandle<()>>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -298,7 +298,7 @@ unsafe fn clip_open_with(owner: HWND, tries: u32, sleep: impl FnMut()) -> std::r
     if retry_open(|| OpenClipboard(Some(owner)).is_ok(), sleep, tries) {
         return Ok(ClipGuard(()));
     }
-    // asked right after the last try; no window (opened without one, or let go since) or Grids itself: no name
+    // asked right after the last try; no window (opened without one, or let go since) or LatLat itself: no name
     let mut pid = 0;
     if let Some(h) = GetOpenClipboardWindow().ok().filter(|h| !h.0.is_null()) {
         GetWindowThreadProcessId(h, Some(&mut pid));
@@ -386,7 +386,7 @@ pub(crate) unsafe fn copy_paths(a: usize, repeat: bool) {
 }
 
 
-// Plain file copies (Ctrl+C, then Ctrl+V into a folder) run on their own thread, so Grids stays usable.
+// Plain file copies (Ctrl+C, then Ctrl+V into a folder) run on their own thread, so LatLat stays usable.
 // Cut, links, virtual items and anything else stay with the shell.
 pub(crate) unsafe fn try_paste(a: usize) -> bool {
     let (dst, main) = app(|x| (x.s.paths[a].clone(), x.main));
@@ -721,7 +721,7 @@ unsafe fn save_text(a: usize, dst: &str, text: &str) {
 unsafe fn text_failed(why: &str) {
     _ = MessageBeep(MB_ICONWARNING);
     let what = tr("Couldn't save the clipboard text: ", "클립보드 글을 저장하지 못했습니다: ");
-    MessageBoxW(Some(app(|x| x.main)), &HSTRING::from(format!("{what}{why}")), w!("Grids"), MB_ICONWARNING);
+    MessageBoxW(Some(app(|x| x.main)), &HSTRING::from(format!("{what}{why}")), w!("LatLat"), MB_ICONWARNING);
 }
 
 pub(crate) enum Pic {
@@ -822,7 +822,7 @@ pub(crate) unsafe fn start_picture(pic: Pic, dst: String) -> bool {
             Ok(name) => *SAVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(if ko { format!("{name} 저장함") } else { format!("Saved {name}") }),
             Err(e) => {
                 let what = tr("Couldn't save the clipboard picture: ", "클립보드 그림을 저장하지 못했습니다: ");
-                MessageBoxW(None, &HSTRING::from(format!("{what}{e}")), w!("Grids"), MB_ICONWARNING);
+                MessageBoxW(None, &HSTRING::from(format!("{what}{e}")), w!("LatLat"), MB_ICONWARNING);
             }
         }
         if com {
@@ -883,14 +883,14 @@ pub(crate) unsafe fn start_copy(srcs: Vec<String>, dst: String, rename: bool, mv
             Ok(aborted) => {
                 let done = CopyDone { mv, n: srcs.len(), to: short_name(&dst), aborted, took: start.elapsed() };
                 COPY_DONE.lock().unwrap_or_else(|e| e.into_inner()).push(done);
-                // Grids already closing: the post just fails (JOBS are joined after the message loop)
+                // LatLat already closing: the post just fails (JOBS are joined after the message loop)
                 _ = PostMessageW(Some(HWND(main as _)), WM_COPY_DONE, WPARAM(0), LPARAM(0));
             }
             Err(e) => {
                 if e.code() != COPYENGINE_E_USER_CANCELLED && e.code() != ERROR_CANCELLED.to_hresult() {
                     let what = if mv { tr("Moving failed: ", "이동하지 못했습니다: ") } else { tr("Copying failed: ", "복사하지 못했습니다: ") };
                     let text = HSTRING::from(format!("{what}{}", e.message()));
-                    MessageBoxW(None, &text, w!("Grids"), MB_ICONWARNING);
+                    MessageBoxW(None, &text, w!("LatLat"), MB_ICONWARNING);
                 }
             }
         }
@@ -925,7 +925,7 @@ pub(crate) struct CopyDone {
 // a list, so two copies ending together both arrive (the last one is said)
 static COPY_DONE: Mutex<Vec<CopyDone>> = Mutex::new(Vec::new());
 // ended while another app was in front, or the main window minimized / hidden: said on the status line once
-// Grids is back (WM_ACTIVATEAPP) or the main window is shown again (WM_SIZE)
+// LatLat is back (WM_ACTIVATEAPP) or the main window is shown again (WM_SIZE)
 static COPY_LATER: Mutex<Option<String>> = Mutex::new(None);
 
 // Short jobs end before anyone looks away: only these get the taskbar / Windows notification.
@@ -933,8 +933,8 @@ pub(crate) const NOTICE_AFTER: Duration = Duration::from_secs(5);
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Notice {
-    pub(crate) now: bool,     // status line chip now (else kept until Grids is back in front)
-    pub(crate) flash: bool,   // taskbar button flashes until Grids is in front
+    pub(crate) now: bool,     // status line chip now (else kept until LatLat is back in front)
+    pub(crate) flash: bool,   // taskbar button flashes until LatLat is in front
     pub(crate) balloon: bool, // a Windows notification from the notification area icon
 }
 
@@ -976,7 +976,7 @@ pub(crate) unsafe fn copy_done_msg(main: HWND) {
     let Some(d) = done.into_iter().last() else { return };
     let text = done_text(KO.load(Ordering::Relaxed), &d);
     let how = done_notice(d.took, app_in_front(), !IsWindowVisible(main).as_bool(), app(|a| a.tray_on));
-    // Grids in front, but by another of its windows (a progress window, the preview) while the main one is
+    // LatLat in front, but by another of its windows (a progress window, the preview) while the main one is
     // minimized or hidden: its status line is not seen, so keep the text for when it is shown again (WM_SIZE)
     if how.now && (IsIconic(main).as_bool() || !IsWindowVisible(main).as_bool()) {
         *COPY_LATER.lock().unwrap_or_else(|e| e.into_inner()) = Some(text);
@@ -998,15 +998,15 @@ pub(crate) unsafe fn copy_done_msg(main: HWND) {
     }
 }
 
-// Grids is in front again (WM_ACTIVATEAPP): a copy that ended meanwhile is said once on the status line.
+// LatLat is in front again (WM_ACTIVATEAPP): a copy that ended meanwhile is said once on the status line.
 pub(crate) unsafe fn copy_done_back() {
     if let Some(text) = COPY_LATER.lock().unwrap_or_else(|e| e.into_inner()).take() {
         *SAVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(text);
     }
 }
 
-// Another finished job the main window may not show now (Grids behind, minimized or hidden): said the same way,
-// once Grids is back in front.
+// Another finished job the main window may not show now (LatLat behind, minimized or hidden): said the same way,
+// once LatLat is back in front.
 pub(crate) fn say_when_back(text: String) {
     *COPY_LATER.lock().unwrap_or_else(|e| e.into_inner()) = Some(text);
 }
@@ -1248,7 +1248,7 @@ mod tests {
                         assert_eq!(n.balloon, tray);
                         assert_eq!(n.flash, !hidden || !tray);
                     } else {
-                        assert!(!n.flash && !n.balloon); // short: only said once Grids is back
+                        assert!(!n.flash && !n.balloon); // short: only said once LatLat is back
                     }
                 }
             }
@@ -1276,7 +1276,7 @@ mod tests {
 
     #[test]
     fn utf16_cut_keeps_pairs() {
-        assert_eq!(utf16_cut("Grids", 64), "Grids".encode_utf16().collect::<Vec<_>>());
+        assert_eq!(utf16_cut("LatLat", 64), "LatLat".encode_utf16().collect::<Vec<_>>());
         assert_eq!(utf16_cut("abcdef", 4), "abc".encode_utf16().collect::<Vec<_>>());
         // "a😀": a, high, low; room for 2 units would end on the high half: dropped
         assert_eq!(utf16_cut("a😀", 3), vec!['a' as u16]);

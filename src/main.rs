@@ -1,4 +1,4 @@
-// Grids: multi-pane file manager. Shell tree on the left, up to 4 columns of up to 4 Explorer views on the right.
+// LatLat: multi-pane file manager. Shell tree on the left, up to 4 columns of up to 4 Explorer views on the right.
 // Each pane hosts the real Explorer control (IExplorerBrowser), so context menus, drag & drop, rename,
 // thumbnails, columns etc. come from Windows itself.
 #![cfg_attr(not(test), windows_subsystem = "windows")]
@@ -22,9 +22,9 @@ use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT, MODIFIERKEYS_FLAGS, SFGAO_FLAGS, SFGAO_FOLDER, SFGAO_STREAM};
 use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, ReleaseMutex, WaitForSingleObject, SetEvent, OpenProcess, INFINITE,QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
-use windows::Win32::System::Variant::{VariantClear, VARIANT, VT_I4};
+use windows::Win32::System::Variant::{VariantClear, VARIANT, VT_DISPATCH, VT_I4};
 use windows::Win32::UI::Accessibility::{
-    AccessibleObjectFromPoint, LiveSetting_Property_GUID, NotifyWinEvent, Polite, CLSID_AccPropServices, IAccPropServices, IAccessible, PROPID_ACC_DESCRIPTION, PROPID_ACC_NAME, PROPID_ACC_ROLE,
+    AccessibleObjectFromPoint, AccessibleObjectFromWindow, LiveSetting_Property_GUID, NotifyWinEvent, Polite, CLSID_AccPropServices, CUIAutomation, IAccPropServices, IAccessible, IUIAutomation, PROPID_ACC_DESCRIPTION, PROPID_ACC_NAME, PROPID_ACC_ROLE, TreeScope_Children, UIA_ControlTypePropertyId, UIA_ListItemControlTypeId,
     ROLE_SYSTEM_DIALOG, ROLE_SYSTEM_LIST, ROLE_SYSTEM_LISTITEM, ROLE_SYSTEM_STATUSBAR,
 };
 use windows::Win32::UI::Controls::Dialogs::{ChooseColorW, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW};
@@ -48,6 +48,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 mod ui_defs;
 mod session;
 mod geometry;
+mod layout_tree;
 mod state;
 mod fonts;
 mod draw;
@@ -159,8 +160,8 @@ fn main() -> Result<()> {
             }
             MessageBoxW(
                 None,
-                w!("Grids is still starting. Try again once its window is open.\n\nGrids가 아직 시작하는 중입니다. 창이 열린 뒤 다시 실행해 주세요."),
-                w!("Grids"),
+                w!("LatLat is still starting. Try again once its window is open.\n\nLatLat가 아직 시작하는 중입니다. 창이 열린 뒤 다시 실행해 주세요."),
+                w!("LatLat"),
                 MB_OK | MB_ICONINFORMATION,
             );
             return Ok(());
@@ -168,7 +169,7 @@ fn main() -> Result<()> {
         // Single instance: hand the arguments to the running window and leave.
         if let Some(prev) = running_instance() {
             start.release();
-            // Grids on another virtual desktop comes to this one (only its own process can move it): asked before
+            // LatLat on another virtual desktop comes to this one (only its own process can move it): asked before
             // the paths, which may focus a pane or open a dialog. Not at sign-in with nothing to open.
             let quiet = startup && args.is_empty();
             let follow = || {
@@ -184,18 +185,18 @@ fn main() -> Result<()> {
                 let lp = LPARAM(&cd as *const CopyData as isize);
                 let mut reply = 0usize;
                 let sent = SendMessageTimeoutW(prev, WM_COPYDATA, WPARAM(0), lp, SMTO_ABORTIFHUNG, 5000, Some(&mut reply));
-                // the window answers 1 once it has the paths; a hung or busy Grids must not lose them silently
+                // the window answers 1 once it has the paths; a hung or busy LatLat must not lose them silently
                 if sent.0 == 0 || reply != 1 {
                     let shown = args.iter().filter(|a| *a != FOLDER_FLAG).cloned().collect::<Vec<_>>().join("\n");
                     let text = HSTRING::from(format!(
-                        "Grids is running but answered late, so this may not have opened:\n{shown}\n\n\
-                         Grids가 실행 중이지만 응답이 늦어 다음이 열리지 않았을 수 있습니다:\n{shown}"
+                        "LatLat is running but answered late, so this may not have opened:\n{shown}\n\n\
+                         LatLat가 실행 중이지만 응답이 늦어 다음이 열리지 않았을 수 있습니다:\n{shown}"
                     ));
-                    MessageBoxW(None, &text, w!("Grids"), MB_OK | MB_ICONWARNING);
+                    MessageBoxW(None, &text, w!("LatLat"), MB_OK | MB_ICONWARNING);
                 }
             }
             if quiet {
-                return Ok(()); // sign-in start with Grids already open: leave it where it is
+                return Ok(()); // sign-in start with LatLat already open: leave it where it is
             }
             if IsIconic(prev).as_bool() {
                 _ = ShowWindow(prev, SW_RESTORE);
@@ -207,17 +208,17 @@ fn main() -> Result<()> {
 
         OleInitialize(None)?; // OLE (not just COM) for drag & drop
         let shell_refs = hold_shell_refs(); // Windows' own copies count on it; waited for after the message loop
-        // A grids.ini that is there but unreadable (locked, no access) must not be overwritten with defaults:
+        // A latlat.ini that is there but unreadable (locked, no access) must not be overwritten with defaults:
         // retry, or quit before anything could save. The language is not known yet, so both.
         let ini = loop {
             match load_ini(ini_path().parent().unwrap_or(Path::new("."))) {
                 Ok(t) => break t,
                 Err(e) => {
                     let text = HSTRING::from(format!(
-                        "Grids could not read its settings file (grids.ini): {e}. Retry, or Cancel to quit without changing it.\n\n\
-                         Grids 설정 파일(grids.ini)을 읽지 못했습니다: {e}. 다시 시도하거나, 취소하면 파일을 바꾸지 않고 종료합니다."
+                        "LatLat could not read its settings file (latlat.ini or a legacy settings file): {e}. Retry, or Cancel to quit without changing it.\n\n\
+                         LatLat 설정 파일(latlat.ini 또는 이전 설정 파일)을 읽지 못했습니다: {e}. 다시 시도하거나, 취소하면 파일을 바꾸지 않고 종료합니다."
                     ));
-                    if MessageBoxW(None, &text, w!("Grids"), MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY {
+                    if MessageBoxW(None, &text, w!("LatLat"), MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY {
                         return Ok(());
                     }
                 }
@@ -226,6 +227,7 @@ fn main() -> Result<()> {
         let fresh = ini.is_none(); // a new install: the getting started tour once the window is up
         // a new install (no settings yet) follows Windows' light/dark
         let mut s = ini.map(|t| Session::parse(&t)).unwrap_or(Session { follow: true, ..Session::default() });
+        THEME_ID.store(s.theme as usize, Ordering::Relaxed);
         if let Some(d) = theme_target(s.follow, system_dark(), s.dark) {
             s.dark = d;
         }
@@ -233,7 +235,7 @@ fn main() -> Result<()> {
         let bare = args.is_empty(); // no folder or session given
         // a session file becomes the save target; one that can't be read is named on the status line once the window is up
         let named = session_arg(&args).map(PathBuf::from);
-        // folders from "Open in Grids" fill panes 1.. (apply_args); more selected folders, each its own start, go on after them
+        // folders from "Open in LatLat" fill panes 1.. (apply_args); more selected folders, each its own start, go on after them
         let burst = Some(args.len().saturating_sub(1).min(MAXP)).filter(|&k| k > 0 && args[0] == FOLDER_FLAG);
         let opened = startup_args(&mut s, args, |f| std::fs::read_to_string(f).ok());
         let unread = named.filter(|_| !opened);
@@ -248,7 +250,7 @@ fn main() -> Result<()> {
             hInstance: hinst,
             hCursor: arrow,
             hIcon: LoadIconW(Some(hinst), PCWSTR(1 as _)).unwrap_or_default(), // app.ico, group id 1
-            lpszClassName: w!("GridsMain"),
+            lpszClassName: w!("LatLatMain"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -256,13 +258,13 @@ fn main() -> Result<()> {
             lpfnWndProc: Some(pane_proc),
             hInstance: hinst,
             hCursor: arrow,
-            lpszClassName: w!("GridsPane"),
+            lpszClassName: w!("LatLatPane"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(bar_proc),
             hInstance: hinst,
-            lpszClassName: w!("GridsBar"),
+            lpszClassName: w!("LatLatBar"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -270,7 +272,7 @@ fn main() -> Result<()> {
             lpfnWndProc: Some(fav_proc),
             hInstance: hinst,
             hCursor: arrow,
-            lpszClassName: w!("GridsFav"),
+            lpszClassName: w!("LatLatFav"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -278,7 +280,7 @@ fn main() -> Result<()> {
             lpfnWndProc: Some(keys_proc),
             hInstance: hinst,
             hCursor: arrow,
-            lpszClassName: w!("GridsKeys"),
+            lpszClassName: w!("LatLatKeys"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -286,7 +288,7 @@ fn main() -> Result<()> {
             lpfnWndProc: Some(tour_proc),
             hInstance: hinst,
             hCursor: arrow,
-            lpszClassName: w!("GridsTour"),
+            lpszClassName: w!("LatLatTour"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -294,7 +296,7 @@ fn main() -> Result<()> {
             lpfnWndProc: Some(load_proc),
             hInstance: hinst,
             hCursor: arrow,
-            lpszClassName: w!("GridsLoad"),
+            lpszClassName: w!("LatLatLoad"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -302,7 +304,7 @@ fn main() -> Result<()> {
             lpfnWndProc: Some(grid_proc),
             hInstance: hinst,
             hCursor: arrow,
-            lpszClassName: w!("GridsPicker"),
+            lpszClassName: w!("LatLatPicker"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -310,7 +312,7 @@ fn main() -> Result<()> {
             lpfnWndProc: Some(match_proc),
             hInstance: hinst,
             hCursor: arrow,
-            lpszClassName: w!("GridsMatch"),
+            lpszClassName: w!("LatLatMatch"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -318,14 +320,14 @@ fn main() -> Result<()> {
             lpfnWndProc: Some(peek_proc),
             hInstance: hinst,
             hCursor: arrow,
-            lpszClassName: w!("GridsPeek"),
+            lpszClassName: w!("LatLatPeek"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(peek_host_proc),
             hInstance: hinst,
             hCursor: arrow,
-            lpszClassName: w!("GridsPeekHost"),
+            lpszClassName: w!("LatLatPeekHost"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -333,7 +335,7 @@ fn main() -> Result<()> {
             hInstance: hinst,
             hCursor: arrow,
             hIcon: LoadIconW(Some(hinst), PCWSTR(1 as _)).unwrap_or_default(),
-            lpszClassName: w!("GridsRename"),
+            lpszClassName: w!("LatLatRename"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -341,7 +343,7 @@ fn main() -> Result<()> {
             lpfnWndProc: Some(ev_proc),
             hInstance: hinst,
             hCursor: arrow,
-            lpszClassName: w!("GridsEv"),
+            lpszClassName: w!("LatLatEv"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -349,7 +351,7 @@ fn main() -> Result<()> {
             lpfnWndProc: Some(usage_proc),
             hInstance: hinst,
             hCursor: arrow,
-            lpszClassName: w!("GridsUsage"),
+            lpszClassName: w!("LatLatUsage"),
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -357,7 +359,7 @@ fn main() -> Result<()> {
             lpfnWndProc: Some(sw_proc),
             hInstance: hinst,
             hCursor: arrow,
-            lpszClassName: w!("GridsSwitch"),
+            lpszClassName: w!("LatLatSwitch"),
             ..Default::default()
         });
         KO.store(s.ko, Ordering::Relaxed);
@@ -366,8 +368,8 @@ fn main() -> Result<()> {
         let view_menu = make_menus()?;
         let main = CreateWindowExW(
             WINDOW_EX_STYLE(0),
-            w!("GridsMain"),
-            w!("Grids"),
+            w!("LatLatMain"),
+            w!("LatLat"),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -382,7 +384,7 @@ fn main() -> Result<()> {
         let square = DWMWCP_DONOTROUND;
         _ = DwmSetWindowAttribute(main, DWMWA_WINDOW_CORNER_PREFERENCE, &square as *const _ as _, 4);
         let dpi = GetDpiForWindow(main) as i32;
-        // grids.ini's tree width is at the DPI it was saved at, and the window is made on the primary monitor first:
+        // latlat.ini's tree width is at the DPI it was saved at, and the window is made on the primary monitor first:
         // taken to this DPI here, the hidden move to its saved place below (WM_DPICHANGED) brings it back exactly
         let win_dpi = || {
             let [l, t, r, b, _] = s.win?;
@@ -396,7 +398,7 @@ fn main() -> Result<()> {
         let tip_style = WS_POPUP | WINDOW_STYLE(0x01 | 0x02); // TTS_ALWAYSTIP | TTS_NOPREFIX
         let tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, None, tip_style, 0, 0, 0, 0, Some(main), None, None, None)?;
         app(|a| (a.s, a.main, a.dpi, a.view_menu, a.tip) = (s, main, dpi, view_menu, tip));
-        // Grids places the window itself below, so the first save is not a setup change to hold for
+        // LatLat places the window itself below, so the first save is not a setup change to hold for
         app(|a| a.place_sig = sig.unwrap_or_default());
         if startup {
             // from here panes whose folder is not reachable yet are noted for a retry (sync_panes)
@@ -405,7 +407,7 @@ fn main() -> Result<()> {
         let bar_ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         let mut bars = [HWND::default(); 2];
         for b in &mut bars {
-            *b = CreateWindowExW(bar_ex, w!("GridsBar"), w!(""), WS_POPUP, 0, 0, 0, 0, Some(main), None, None, None)?;
+            *b = CreateWindowExW(bar_ex, w!("LatLatBar"), w!(""), WS_POPUP, 0, 0, 0, 0, Some(main), None, None, None)?;
             _ = SetLayeredWindowAttributes(*b, COLORREF(0), 170, LWA_ALPHA);
         }
         app(|a| a.bars = bars);
@@ -507,7 +509,7 @@ fn main() -> Result<()> {
         if app(|a| a.s.dlgjump) {
             dialog_jump::enable(true);
         }
-        repair_default_open(); // folders set to open in Grids, and Grids moved: they follow this exe
+        repair_default_open(); // folders set to open in LatLat, and LatLat moved: they follow this exe
         // no taskbar yet at sign-in: s.tray stays on, a few timed retries and TaskbarCreated try again
         tray_init(main);
         if app(|a| a.s.tray) {
@@ -616,6 +618,8 @@ mod tests {
         main.push(ID_BIN as usize);
         main.extend((0..MAX_CLOUD).map(|k| ID_CLOUD as usize + k));
         main.extend(VIEW_TOP.iter().chain(&VIEW_END).map(|v| v.0));
+        main.extend(VIEW_THEME_SETTINGS.iter().map(|v| v.0).filter(|&id| id != ID_TB_THEME as usize));
+        main.extend(VIEW_THEME_PRESETS.iter().map(|v| v.0));
         main.push(ID_LANG);
         main.extend((0..LIGHT.accents.len()).map(|k| ID_ACCENT + k));
         main.extend([ID_ACCENT_PICK, ID_ACCENT_SYS]);
@@ -694,15 +698,15 @@ mod tests {
 
     #[test]
     fn start_lock_name_per_exe() {
-        let a = start_lock_name(r"C:\Tools\Grids\grids.exe");
+        let a = start_lock_name(r"C:\Tools\LatLat\latlat.exe");
         // case does not matter on Windows paths; the same path always gives the same name
-        assert_eq!(a, start_lock_name(r"c:\tools\GRIDS\Grids.EXE"));
-        assert_eq!(a, start_lock_name(r"C:\Tools\Grids\grids.exe"));
-        assert_ne!(a, start_lock_name(r"D:\Portable\grids.exe"));
+        assert_eq!(a, start_lock_name(r"c:\tools\LatLat\LATLAT.EXE"));
+        assert_eq!(a, start_lock_name(r"C:\Tools\LatLat\latlat.exe"));
+        assert_ne!(a, start_lock_name(r"D:\Portable\latlat.exe"));
         // only the namespace prefix has a '\'
         let rest = a.strip_prefix("Local\\").unwrap();
         assert!(!rest.contains('\\'), "{a}");
-        assert!(rest.starts_with("Grids.Start.") && rest.len() == "Grids.Start.".len() + 16, "{a}");
+        assert!(rest.starts_with("LatLat.Start.") && rest.len() == "LatLat.Start.".len() + 16, "{a}");
     }
 
     #[test]
@@ -717,7 +721,7 @@ mod tests {
     /// that runs only this test; the shared test process keeps its own mode untouched.
     #[test]
     fn critical_error_box_off() {
-        const CHILD: &str = "GRIDS_ERRMODE_CHILD";
+        const CHILD: &str = "LATLAT_ERRMODE_CHILD";
         if std::env::var_os(CHILD).is_some() {
             let before = unsafe { GetErrorMode() };
             quiet_critical_errors();
@@ -1182,8 +1186,44 @@ mod tests {
         assert!(back.file.is_empty() && back.paths[0].is_empty() && back.paths[1].is_empty(), "{ini}");
         assert_eq!(back.recent, ["D:\\ok"]);
         // grid starting at pad: the old sidebar splitter is no longer a splitter
-        let g = Geo { w: 1000, h: 600, top: 34, bot: 576, pad: 8, gap: 8, side: 240, tree: false, gx: 8, xs: vec![(8, 992)], ys: vec![vec![(34, 576)]], zoom: false };
+        let g = Geo { w: 1000, h: 600, top: 34, bot: 576, pad: 8, gap: 8, side: 240, tree: false, gx: 8, xs: vec![(8, 992)], ys: vec![vec![(34, 576)]], tree_panes: vec![], tree_splits: vec![], freeform: false, zoom: false };
         assert!((240..264).all(|x| !matches!(hit(&g, x, 100), Some(Hit::Side))));
+    }
+
+    #[test]
+    fn built_in_theme_palettes_are_readable() {
+        let palettes = [
+            ("Classic light", &LIGHT),
+            ("Classic dark", &DARK),
+            ("One Light", &ONE_LIGHT),
+            ("One Dark", &ONE_DARK),
+            ("Nord Light", &NORD_LIGHT),
+            ("Nord dark", &NORD_DARK),
+            ("Dracula light", &DRACULA_LIGHT),
+            ("Dracula dark", &DRACULA_DARK),
+        ];
+        for (name, p) in palettes {
+            for fg in [p.text, p.sub] {
+                for bg in [p.bg, p.card, p.pill] {
+                    assert!(contrast(fg, bg) >= 4.5, "{name}: {fg:06X} on {bg:06X}");
+                }
+            }
+            for (accent, colour) in p.accents {
+                assert!(contrast(on_color(colour), colour) >= 4.5, "{name} {accent}: {colour:06X}");
+            }
+        }
+    }
+
+    #[test]
+    fn colour_theme_setting_roundtrips_and_rejects_unknown_ids() {
+        for theme in 0..=3 {
+            let s = Session { theme, ..Session::default() };
+            assert_eq!(Session::parse(&s.to_ini()).theme, theme);
+        }
+        for raw in ["theme=4\n", "theme=-1\n", "theme=dracula\n"] {
+            assert_eq!(Session::parse(raw).theme, 0, "{raw:?}");
+        }
+        assert!(!Session::default().to_ini().contains("\ntheme="));
     }
 
     #[test]
@@ -1306,10 +1346,10 @@ mod tests {
         assert!(layout_differs(&cur, &base));
         assert!(is_fs(r"C:\") && is_fs(r"\\srv\share") && !is_fs("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"));
         let titles = [r"C:\Users\x\Downloads", "", r"C:\"].map(window_title);
-        assert_eq!(titles, ["Downloads - Grids", "Grids", "C: - Grids"]);
-        // "Users - Grids" is what the runner's double-click-for-parent test waits for
+        assert_eq!(titles, ["Downloads - LatLat", "LatLat", "C: - LatLat"]);
+        // "Users - LatLat" is what the runner's double-click-for-parent test waits for
         let titles = [r"C:\Users", r"C:\Users\", r"C:\Users\Public", r"\\srv\share"].map(window_title);
-        assert_eq!(titles, ["Users - Grids", "Users - Grids", "Public - Grids", "share - Grids"]);
+        assert_eq!(titles, ["Users - LatLat", "Users - LatLat", "Public - LatLat", "share - LatLat"]);
     }
 
     #[test]
@@ -1337,6 +1377,8 @@ mod tests {
         assert!(!next(p, Click { gen: 2, ..c(200, 10, 10) }, true).1);
 
         assert!(bg_role(33, 917, 917) && bg_role(34, 19, 917));
+        assert!(bg_role(10, 917, 917)); // DirectUI's unoccupied client area
+        assert!(!bg_role(10, 25, 917)); // a small client child is not the list background
         assert!([20, 43, 25, 3, 62].iter().all(|&r| !bg_role(r, 917, 917)));
         assert!(!bg_role(33, 25, 917)); // the column header bar (its dividers and gaps)
 
@@ -1391,7 +1433,7 @@ mod tests {
     }
 
     // "Star on GitHub" runs gh by full path from System32, Windows or PATH's absolute folders: never one next to
-    // Grids or in a relative PATH entry, and nothing (the page opens) when there is none.
+    // LatLat or in a relative PATH entry, and nothing (the page opens) when there is none.
     #[test]
     fn gh_by_full_path() {
         let path = r#".;bin;"C:\Program Files\GitHub CLI\";C:\Other"#;
@@ -1407,7 +1449,7 @@ mod tests {
     #[test]
     fn addr_command_ignores_planted_file() {
         use windows::Win32::System::Threading::WaitForSingleObject;
-        let d = std::env::temp_dir().join(format!("grids-plant-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("latlat-plant-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("cmd.bat"), "@echo planted> \"%~dp0hit.txt\"\r\n").unwrap();
@@ -1664,6 +1706,69 @@ mod tests {
         _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn sample_three_pane_tree() -> layout_tree::LayoutTree {
+        let mut tree = layout_tree::LayoutTree::single(0).unwrap();
+        tree.split_leaf(0, 1, layout_tree::Axis::Vertical, 4_500).unwrap();
+        tree.split_leaf(1, 2, layout_tree::Axis::Horizontal, 4_000).unwrap();
+        tree
+    }
+
+    #[test]
+    fn freeform_tree_roundtrips_and_legacy_grids_convert() {
+        let mut custom = Session::default();
+        custom.set_heights(vec![1, 2]);
+        custom.set_tree(sample_three_pane_tree()).unwrap();
+
+        let ini = custom.to_ini();
+        assert!(ini.contains("layout_tree=v1:V4500(L0,H4000(L1,L2))\n"));
+        assert_eq!(Session::parse(&ini).layout_tree, custom.layout_tree);
+
+        let snapshot = custom.snapshot();
+        assert!(snapshot.contains("layout_tree=v1:"));
+        assert_eq!(Session::parse(&snapshot).layout_tree, custom.layout_tree);
+
+        let mut current = Session::default();
+        current.take_layout(&custom);
+        assert_eq!(current.layout_tree, custom.layout_tree);
+        let mut order: Vec<u8> = (0..MAXP as u8).collect();
+        order.swap(0, 1);
+        current.reorder(&order);
+        let remapped = current.layout_tree.as_ref().unwrap().normalized_rects();
+        assert_eq!(remapped.iter().map(|(slot, _)| *slot).collect::<Vec<_>>(), vec![1, 0, 2]);
+        assert!(current.layout_tree.as_ref().unwrap().validate());
+        assert!(layout_differs(&custom, &Session::default()));
+
+        for bad in [
+            "layout_tree=v2:V4500(L0,L1)\n",
+            "layout_tree=v1:V4500(L0,L0)\n",
+            "layout_tree=v1:V4500(L0,L1)\ncols=1,2\n",
+        ] {
+            assert!(Session::parse(bad).layout_tree.is_none(), "{bad:?}");
+        }
+
+        let legacy = Session::parse("cols=1,2\ncolr=0.4,0.6\nrowr=1|0.25,0.75\n");
+        assert!(legacy.layout_tree.is_none());
+        let rects = legacy.effective_tree().normalized_rects();
+        assert_eq!(rects.len(), 3);
+        assert_eq!((rects[0].1.left, rects[0].1.right), (0, 4_000));
+        assert_eq!((rects[1].1.left, rects[1].1.right), (4_000, 10_000));
+        assert_eq!((rects[1].1.bottom, rects[2].1.top), (2_500, 2_500));
+
+        let mut grid = legacy.clone();
+        grid.set_heights(vec![3]);
+        assert!(grid.layout_tree.is_none());
+
+        // Adding a new split leaf grows the pane count while preserving the dense slot IDs.
+        let mut expanded = Session::default();
+        let mut tree = expanded.effective_tree();
+        tree.split_leaf(0, 4, layout_tree::Axis::Vertical, 5_000).unwrap();
+        expanded.set_tree(tree).unwrap();
+        assert_eq!(expanded.panes(), 5);
+        assert_eq!(expanded.heights.iter().sum::<usize>(), 5);
+        assert!(expanded.layout_tree.as_ref().unwrap().validate());
+        assert_eq!(Session::parse(&expanded.to_ini()), expanded);
+    }
+
     #[test]
     fn session_layout_args() {
         let mut s = Session { side: 200, active: 3, ..Default::default() };
@@ -1753,7 +1858,7 @@ mod tests {
             }
             assert!(rest.iter().any(|&a| a >= 200) && rest[(n / 2 * n + n / 2) as usize] == 0, "{n}: a ring, hollow middle");
         }
-        // favourites: kept in grids.ini, case-insensitive, never in a named session
+        // favourites: kept in latlat.ini, case-insensitive, never in a named session
         let mut f = Session { favs: vec![r"C:\Work".into(), r"D:\".into()], ..Default::default() };
         f = Session::parse(&f.to_ini());
         assert!(f.is_fav(r"c:\work") && !f.is_fav(r"C:\Work\x") && !f.is_fav(""));
@@ -1853,7 +1958,7 @@ mod tests {
         assert_eq!(bin_tip(true, Some((12, 1536))), format!("휴지통 — 항목 12개 · 1.5 KB · {ko}"));
 
         // pane top bar: number, back, fwd, up, address, ⇄, filter left to right, nothing overlapping, inside the plate
-        for (w, dpi) in [(800, 96), (260, 96), (1200, 144)] {
+        for (w, dpi) in [(800, 96), (320, 96), (1200, 144)] {
             let p = pane_geo(w, 500, dpi);
             let row = [p.num, p.btn[0], p.btn[1], p.btn[2], p.addr, p.btn[3], p.filt, p.fav];
             assert!(row.windows(2).all(|x| x[0].right <= x[1].left), "{w}@{dpi}");
@@ -1880,7 +1985,7 @@ mod tests {
             let p = pane_geo(w, 500, dpi);
             p.num.right > p.num.left
         };
-        assert!(!shown(240, 96) && shown(241, 96) && !shown(361, 144) && shown(362, 144));
+        assert!(!shown(282, 96) && shown(283, 96) && !shown(424, 144) && shown(425, 144));
     }
 
     #[test]
@@ -2086,8 +2191,8 @@ mod tests {
     #[test]
     fn ini_write_and_load() {
         let dir = tree("ini", &[]);
-        let ini = dir.join("grids.ini");
-        let tmp = dir.join("grids.ini.tmp");
+        let ini = dir.join("latlat.ini");
+        let tmp = dir.join("latlat.ini.tmp");
         // nothing there: defaults; only qdir.ini: that one
         assert!(load_ini(&dir).unwrap().is_none());
         std::fs::write(dir.join("qdir.ini"), "dark=1\n").unwrap();
@@ -2100,13 +2205,25 @@ mod tests {
         assert_eq!(back, s.to_ini());
         assert_eq!(Session::parse(&back).to_ini(), s.to_ini());
         assert!(!tmp.exists());
-        // a grids.ini that cannot be read is an error, not a fall back to qdir.ini / defaults
+        // a latlat.ini that cannot be read is an error, not a fall back to qdir.ini / defaults
         std::fs::remove_file(&ini).unwrap();
         std::fs::create_dir(&ini).unwrap();
         assert!(load_ini(&dir).is_err());
         // and a swap that fails reports it and cleans up
         assert!(write_ini(&ini, "dark=1\n").is_err());
         assert!(!tmp.exists() && ini.is_dir());
+        _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_grids_ini_is_read_without_being_moved_or_deleted() {
+        let dir = tree("legacy-ini", &[]);
+        let legacy = dir.join("grids.ini");
+        let current = dir.join("latlat.ini");
+        std::fs::write(&legacy, "dark=1\n").unwrap();
+        assert_eq!(load_ini(&dir).unwrap().as_deref(), Some("dark=1\n"));
+        assert!(legacy.is_file());
+        assert!(!current.exists());
         _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2143,7 +2260,7 @@ mod tests {
 
     // A fresh folder under %TEMP% holding `files` (relative path, size).
     fn tree(name: &str, files: &[(String, usize)]) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("grids-test-{}-{name}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("latlat-test-{}-{name}", std::process::id()));
         _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         for (f, n) in files {
@@ -2643,7 +2760,7 @@ mod tests {
         }
     }
 
-    // Steps back / forward Grids counts for the faint buttons, and which buttons go faint.
+    // Steps back / forward LatLat counts for the faint buttons, and which buttons go faint.
     #[test]
     fn nav_dim_counts() {
         // the first folder: nothing either way, whatever the kind
@@ -2669,7 +2786,7 @@ mod tests {
         assert_eq!(nav_dim(Some((0, 2)), true), [true, false, true]);
     }
 
-    // Windows' contrast themes (white and black ground among them): every text in Grids' own chrome reads
+    // Windows' contrast themes (white and black ground among them): every text in LatLat' own chrome reads
     // at 4.5:1 or better, and every selection colour is the theme's highlight.
     #[test]
     fn high_contrast_palette() {
@@ -2703,7 +2820,7 @@ mod tests {
         assert_eq!((desert.bg, desert.sub), (0xFFFAEF, 0x676767));
     }
 
-    // High contrast shows Windows' highlight but never writes it (or a theme) into grids.ini.
+    // High contrast shows Windows' highlight but never writes it (or a theme) into latlat.ini.
     #[test]
     fn high_contrast_keeps_saved_colours() {
         for dark in [false, true] {
@@ -2745,7 +2862,7 @@ mod tests {
         assert_eq!(sys_accent_shade(&shades, true), Some(0x005A9E));
         assert_eq!(sys_accent_shade(&[], false), None);
         // none legible: the most legible one
-        assert_eq!(sys_accent_shade(&[0x808080, 0x8A8A8A], false), Some(0x808080));
+        assert_eq!(sys_accent_shade(&[0x808080, 0x8A8A8A], false), Some(0x8A8A8A));
         assert_eq!(shades_of(0x0078D7)[3], 0x0078D7);
         // high contrast, then Windows' accent, then the saved colour; turning it off brings the saved one back
         assert_eq!(accent_pick(Some(0x1AEBFF), Some(0x76B9ED), 0x8DB5E8), 0x1AEBFF);
@@ -2866,7 +2983,7 @@ mod tests {
         assert_eq!([caps("Ctrl+L"), caps("F2"), caps("Ctrl+1"), caps("Ctrl+/")], [Some(3), Some(4), Some(1), Some(1)]);
         assert_eq!(en[0].iter().find(|r| r.keys[0] == "F2").unwrap().keys, ["F2", "Del", "Ctrl+C/X/V", "F5"]);
         // the last mouse line has no "name: " and continues the one above
-        assert!(en[1].last().unwrap().desc.ends_with("If Grids is already running, they open in that window."));
+        assert!(en[1].last().unwrap().desc.ends_with("If LatLat is already running, they open in that window."));
         assert!(ko[1].last().unwrap().desc.ends_with("이미 실행 중이면 그 창에서 엽니다."));
     }
 
@@ -3105,18 +3222,39 @@ mod tests {
         }
     }
 
+    #[test]
+    fn alt_menu_contains_only_the_requested_items() {
+        let labels = |items: &[(usize, &'static str, &'static str)]| items.iter().map(|v| v.1).collect::<Vec<_>>();
+        assert_eq!(labels(&VIEW_BUTTONS), ["Change layout…"]);
+        assert_eq!(labels(&VIEW_TOP), [
+            "Folder tree\tCtrl+Shift+E",
+            "Tabs in panes",
+            "Show hidden files\tCtrl+H",
+            "Show file name extensions",
+            "Double-click empty space: parent folder",
+            "Bring LatLat to front from anywhere\tWin+Alt+E",
+            "Bring LatLat to the desktop I'm using",
+            "Win+Alt+E brings LatLat to the monitor with the mouse",
+            "Add \"Open in LatLat\" to Explorer's right-click menu",
+            "Open folders in LatLat instead of Explorer",
+            "Colour theme",
+        ]);
+        assert_eq!(labels(&VIEW_THEME_SETTINGS), ["Light / dark theme", "Follow Windows light/dark"]);
+        assert_eq!(labels(&VIEW_THEME_PRESETS), ["Classic", "One Dark / One Light", "Nord", "Dracula"]);
+        assert_eq!(labels(&VIEW_END), ["Keyboard shortcuts\tCtrl+/", "About LatLat"]);
+    }
+
     // Every view menu item is named in README.md / README.ko.md as "View > <its name>" / "보기 > <이름>",
     // word for word as on the menu, so a reader can find it there (and a renamed item can't leave the docs behind).
     #[test]
     fn view_menu_names_in_readmes() {
         let (md, md_ko) = (include_str!("../README.md"), include_str!("../README.ko.md"));
-        // Help is the F1 row of the shortcut table and About only shows the version: neither is a setting to find.
-        // The language item ("한국어 (Korean)") is not in these tables; the READMEs name it as English or Korean.
-        let skip = [ID_HELP, ID_ABOUT];
+        // About shows the version only; it is the sole root item without a View-path description.
+        let skip = [ID_ABOUT];
         let mut names: Vec<(&str, &str)> = VIEW_TOP.iter().chain(&VIEW_END).chain(&VIEW_BUTTONS).filter(|v| !skip.contains(&v.0)).map(|v| (v.1, v.2)).collect();
         names.push(("Selection colour", "선택 색"));
         let name = |s: &'static str| s.split('\t').next().unwrap();
-        let missing: Vec<String> = names
+        let mut missing: Vec<String> = names
             .iter()
             .flat_map(|&(en, ko)| {
                 let en = format!("View > {}", name(en));
@@ -3126,6 +3264,16 @@ mod tests {
             .filter(|(doc, want, _)| !doc.contains(want.as_str()))
             .map(|(_, want, file)| format!("{file}: {want:?}"))
             .collect();
+        for (en, ko) in VIEW_THEME_SETTINGS.iter().chain(&VIEW_THEME_PRESETS).map(|v| (v.1, v.2)) {
+            for (doc, want, file) in [
+                (md, format!("View > Colour theme > {}", name(en)), "README.md"),
+                (md_ko, format!("보기 > 색상 테마 > {}", name(ko)), "README.ko.md"),
+            ] {
+                if !doc.contains(want.as_str()) {
+                    missing.push(format!("{file}: {want:?}"));
+                }
+            }
+        }
         assert!(missing.is_empty(), "view menu items the READMEs don't name as on the menu:\n{}", missing.join("\n"));
     }
 
@@ -3229,7 +3377,7 @@ mod tests {
 
     // Every source file, compiled in: the test exe runs on the Windows runner without the source tree.
     // A new module must be listed here too (ui_text_pairs_match checks this against main.rs's `mod` lines).
-    const SOURCES: [(&str, &str); 45] = [
+    const SOURCES: [(&str, &str); 46] = [
         ("main.rs", include_str!("main.rs")),
         ("autostart.rs", include_str!("autostart.rs")),
         ("clipadd.rs", include_str!("clipadd.rs")),
@@ -3247,6 +3395,7 @@ mod tests {
         ("keyboard.rs", include_str!("keyboard.rs")),
         ("keys_window.rs", include_str!("keys_window.rs")),
         ("layout_picker.rs", include_str!("layout_picker.rs")),
+        ("layout_tree.rs", include_str!("layout_tree.rs")),
         ("listing.rs", include_str!("listing.rs")),
         ("load_popup.rs", include_str!("load_popup.rs")),
         ("nav.rs", include_str!("nav.rs")),
@@ -3685,7 +3834,7 @@ mod tests { tr("in", "안") }
         for (id, k) in &bar {
             assert_eq!(k.as_deref(), want.iter().find(|w| w.0 == *id).map(|w| w.1), "toolbar button {id}");
         }
-        let pane = ["Alt+←", "Alt+→", "Alt+↑", "Ctrl+M", "Ctrl+Shift+B"];
+        let pane = ["Alt+←", "Alt+→", "Alt+↑", "F5", "Ctrl+M", "Ctrl+Shift+B"];
         for (k, (_, _, (en, ko))) in PANE_TIPS.iter().enumerate() {
             assert_eq!((tip_key(en).as_deref(), tip_key(ko).as_deref()), (Some(pane[k]), Some(pane[k])), "{en}");
         }
@@ -3978,16 +4127,18 @@ mod tests { tr("in", "안") }
             let s = |v: i32| v * dpi / 96;
             let addr = |w| RECT { left: 100, top: s(4), right: 100 + w, bottom: s(4) + s(22) };
             assert_eq!(addr_icon(addr(s(90) - 1), dpi), None);
-            assert_eq!(crumb_field(addr(s(90) - 1), dpi).left, 100 + s(8)); // as before
+            assert_eq!(crumb_field(addr(s(90) - 1), RECT::default(), dpi).left, 100 + s(8)); // as before
             let a = addr(s(90));
             let r = addr_icon(a, dpi).unwrap();
             assert!(r.left > a.left && r.right < a.left + s(26) && r.top >= a.top && r.bottom <= a.bottom, "{dpi}");
             assert_eq!((r.right - r.left, r.bottom - r.top), (s(16), s(16)));
-            assert_eq!(crumb_field(a, dpi).left, a.left + s(26));
+            assert_eq!(crumb_field(a, RECT::default(), dpi).left, a.left + s(26));
+            let refresh = RECT { left: a.right - s(26), top: a.top, right: a.right - s(2), bottom: a.bottom };
+            assert_eq!(crumb_field(a, refresh, dpi).right, a.right - s(28)); // leave room for the Refresh button
             // a press on the icon drags the folder out; just off it (or in a narrow pill) it stays a crumb-pill press
             assert!(on_addr_icon(a, dpi, r.left, r.top) && on_addr_icon(a, dpi, r.right - 1, r.bottom - 1), "{dpi}");
             assert!(on_addr_icon(a, dpi, (r.left + r.right) / 2, (r.top + r.bottom) / 2));
-            for (x, y) in [(r.left - 1, r.top), (r.right, r.top), (r.left, r.top - 1), (r.left, r.bottom), (crumb_field(a, dpi).left, r.top)] {
+            for (x, y) in [(r.left - 1, r.top), (r.right, r.top), (r.left, r.top - 1), (r.left, r.bottom), (crumb_field(a, RECT::default(), dpi).left, r.top)] {
                 assert!(!on_addr_icon(a, dpi, x, y), "{dpi}: ({x}, {y})");
             }
             let narrow = addr(s(90) - 1);
@@ -4219,7 +4370,7 @@ mod tests { tr("in", "안") }
         let mk = |zoom| {
             let (top, bot, gx) = (34, 576, 256);
             let ys = h.iter().map(|&n| cells(top, bot - top, &vec![1.0 / n as f64; n], 8)).collect();
-            Geo { w: 1000, h: 600, top, bot, pad: 8, gap: 8, side: 240, tree: true, gx, xs: cells(gx, 1000 - 8 - gx, &[0.5, 0.5], 8), ys, zoom }
+            Geo { w: 1000, h: 600, top, bot, pad: 8, gap: 8, side: 240, tree: true, gx, xs: cells(gx, 1000 - 8 - gx, &[0.5, 0.5], 8), ys, tree_panes: vec![], tree_splits: vec![], freeform: false, zoom }
         };
         let g = mk(false);
         let (c0, c1) = (g.xs[0].1, g.xs[1].0);
@@ -4394,7 +4545,7 @@ mod tests { tr("in", "안") }
 
     #[test]
     fn session_rename_never_replaces() {
-        let d = std::env::temp_dir().join(format!("grids-rename-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("latlat-rename-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let read = |n: &str| std::fs::read_to_string(d.join(n)).unwrap();
@@ -4426,7 +4577,7 @@ mod tests { tr("in", "안") }
         t.swap_slots(1, 1);
         assert_eq!(t.paths[1], "B");
         assert_eq!(t.active, 2);
-        // the order goes through grids.ini; anything but a full permutation of the slots is dropped
+        // the order goes through latlat.ini; anything but a full permutation of the slots is dropped
         let mut cur = s.clone();
         swap_in(&mut cur, None, 0, 2);
         assert_eq!(cur.order[..4], [2, 1, 0, 3]);
@@ -4460,7 +4611,7 @@ mod tests { tr("in", "안") }
     #[test]
     fn swap_dot_survives_restart() {
         // a session file in the temp folder, and one that has been deleted
-        let dir = std::env::temp_dir().join(format!("grids-swap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("latlat-swap-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let gone = dir.join("gone.grids");
@@ -4491,7 +4642,7 @@ mod tests { tr("in", "안") }
                 assert!(!tick(&cur, &mut base));
                 swap_in(&mut cur, Some(&mut base), 0, 2);
                 assert!(!layout_differs(&cur, &base) && tick(&cur, &mut base));
-                // restart: grids.ini back in, the baseline from the session file (if there is one) in this order
+                // restart: latlat.ini back in, the baseline from the session file (if there is one) in this order
                 let mut cur = Session::parse(&cur.to_ini());
                 let mut base = startup_base(&cur, std::fs::read_to_string(&cur.file).ok().as_deref());
                 assert!(!layout_differs(&cur, &base), "{differ} {path:?}");
@@ -4679,7 +4830,7 @@ mod tests { tr("in", "안") }
         assert!(Session::parse("p0=C:\\a\nb0=0|C:\\a\nb1=9|x|y\n").tabs[0].is_empty());
         assert_eq!(Session::parse("b1=9|x|y\n").tab[1], 1);
         assert!(!Session::parse("side=300\n").tabs_on);
-        // a new install (no grids.ini) starts with the strips on; a saved tabs=0 stays off
+        // a new install (no latlat.ini) starts with the strips on; a saved tabs=0 stays off
         assert!(Session::default().tabs_on);
         assert!(!Session::parse("tabs=0\n").tabs_on && Session::parse("tabs=1\n").tabs_on);
         assert!(!Session::parse(&Session { tabs_on: false, ..Session::default() }.to_ini()).tabs_on);
@@ -4900,6 +5051,18 @@ mod tests { tr("in", "안") }
         assert_eq!(disk, [true; 4]);
         let not = ["", "C:", r"C:x", THIS_PC, r"\\?\C:\x", "shell:Downloads", r"1:\x"].map(disk_folder);
         assert_eq!(not, [false; 7]);
+    }
+
+    // Blank space between file-list rows targets the folder being viewed, not either adjacent folder item.
+    // This is deliberately a Shell folder target, so Shift/Control and the native conflict/progress UI are preserved.
+    #[test]
+    fn background_drop_targets_the_current_parent_directory() {
+        let dir = r"C:\Work\Photos";
+        assert_eq!(background_drop(dir, true, true), Some(DropAt::Background(dir.into())));
+        assert_eq!(background_drop(dir, false, true), None); // not within the Explorer list
+        assert_eq!(background_drop(dir, true, false), None); // an item row, not blank space
+        assert_eq!(background_drop(THIS_PC, true, true), None); // virtual shell place
+        assert_eq!(background_drop(r"\\?\C:\Work", true, true), None); // not a normal parsing path
     }
 
     // The header's mouse shading names exactly what a click there hits: tab_hit in the strip (the × only
@@ -5150,7 +5313,7 @@ mod tests { tr("in", "안") }
         for k in 0..20_000 {
             eml += &format!("--L{k:05}\r\nContent-Type: multipart/mixed; boundary=L{:05}\r\n\r\n", k + 1);
         }
-        let t = eml_text(eml.as_bytes(), false); // used to overflow the stack and take Grids down
+        let t = eml_text(eml.as_bytes(), false); // used to overflow the stack and take LatLat down
         assert!(t.starts_with("Subject: x"), "{t}");
         let amp = "&".repeat(300_000) + "amp;";
         assert_eq!(unescape(&amp), "&".repeat(300_000));
@@ -5182,7 +5345,7 @@ mod tests { tr("in", "안") }
 
     #[test]
     fn mail_nesting() {
-        // thousands deep used to run the preview worker's stack out and end Grids
+        // thousands deep used to run the preview worker's stack out and end LatLat
         let t = eml_text(&nested_eml(20_000), true);
         assert!(t.starts_with("제목: deep\n") && !t.contains("deep body"), "{}", &t[..t.len().min(200)]);
         assert!(eml_text(&nested_eml(16), false).ends_with("deep body"));
@@ -5237,7 +5400,7 @@ mod tests { tr("in", "안") }
     #[test]
     fn peek_cloud_card() {
         use windows::Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_OFFLINE};
-        let d = std::env::temp_dir().join(format!("grids-cloud-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("latlat-cloud-{}", std::process::id()));
         _ = std::fs::create_dir_all(&d);
         let f = d.join("note.txt");
         std::fs::write(&f, "hello cloud").unwrap();
@@ -5265,7 +5428,7 @@ mod tests { tr("in", "안") }
         // a file's own handle: 0x4_0000 is FILE_ATTRIBUTE_EA there, not RECALL_ON_OPEN
         assert!(held_cloud_only(0x20 | 0x40_0000) && held_cloud_only(0x1000));
         assert!(!held_cloud_only(0x20 | 0x4_0000) && !held_cloud_only(0x10 | 0x40_0000));
-        let d = std::env::temp_dir().join(format!("grids-size-cloud-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("latlat-size-cloud-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("sub")).unwrap();
         let (cold, warm) = (d.join("sub").join("cold.bin"), d.join("warm.bin"));
@@ -5638,18 +5801,27 @@ mod tests { tr("in", "안") }
         (vk, ctrl, shift, alt)
     }
 
-    // key_route for a keycap with the focus in `at`: "" the file list, "addr" the address bar, "filter" the filter.
+    // key_route for a keycap with focus in `at`: "" the file list, "view" another child in the Shell view,
+    // "addr" the address bar, "filter" the filter, "rename" the inline file-name editor.
     fn route_with(at: &str, cap: &str, tabs: bool, panes: usize, typed_ago: Option<Duration>) -> KeyRoute {
         let (vk, ctrl, shift, alt) = cap_key(cap);
-        let (list, in_main, renaming) = (|| at.is_empty(), || true, || at == "rename");
-        key_route(vk, ctrl, shift, alt, &KeyCtx { addr: at == "addr", filt: at == "filter", tabs, panes, typed_ago, list: &list, in_main: &in_main, renaming: &renaming })
+        let (list, space_view, in_main, renaming) = (
+            || at.is_empty(),
+            || at.is_empty() || at == "view",
+            || true,
+            || at == "rename",
+        );
+        key_route(vk, ctrl, shift, alt, &KeyCtx {
+            addr: at == "addr", filt: at == "filter", tabs, panes, typed_ago,
+            list: &list, space_view: &space_view, in_main: &in_main, renaming: &renaming,
+        })
     }
 
     fn route(at: &str, cap: &str) -> KeyRoute {
         route_with(at, cap, true, 9, None)
     }
 
-    // Every key the in-app shortcut list names is one Grids acts on (not typing, not the shell view's own): in the
+    // Every key the in-app shortcut list names is one LatLat acts on (not typing, not the shell view's own): in the
     // file list with tabs on and 9 panes, an "in the filter" row in the filter, Enter / Esc in either box.
     #[test]
     fn listed_keys_are_handled() {
@@ -5711,11 +5883,22 @@ mod tests { tr("in", "안") }
         }
         assert_eq!(route("addr", "Ctrl+Alt+L"), Typing); // AltGr+L
         assert_eq!((l("Ctrl+Alt+←"), l("Alt+Shift+←"), l("Ctrl+Alt+Shift+↓")), (Nudge(-1, 0), MovePane(-1, 0), Swap(0, 1)));
+        assert_eq!((l("Ctrl+Alt+Num+"), l("Ctrl+Alt+Num*")), (SplitVertical, SplitHorizontal));
+        assert_eq!((route("addr", "Ctrl+Alt+Num+"), route("filter", "Ctrl+Alt+Num*")), (SplitVertical, SplitHorizontal));
         assert_eq!((l("Ctrl+Insert"), l("Ctrl+Num+")), (Shell, Shell));
         // Num/: the list's; the boxes type a '/', Ctrl+Num/ stays the view's
         assert_eq!((l("Num/"), l("Shift+Num/"), route("addr", "Num/"), l("Ctrl+Num/")), (RestoreSel, RestoreSel, BoxKey, Shell));
         assert_eq!(route_with("", "Space", true, 9, Some(Duration::from_millis(300))), Shell);
         assert_eq!(l("Space"), Peek);
+        // A focused Filter still types spaces normally; when its embedded Everything view is present, Space previews the selected result.
+        let (no_list, inline_filter, in_main, not_renaming) = (|| false, || true, || true, || false);
+        let filter_space = KeyCtx {
+            addr: false, filt: true, tabs: true, panes: 9, typed_ago: None,
+            list: &no_list, space_view: &inline_filter, in_main: &in_main, renaming: &not_renaming,
+        };
+        assert_eq!(key_route(VK_SPACE, false, false, false, &filter_space), Peek);
+        assert_eq!(route("view", "Space"), Peek); // nested Explorer view child still opens Quick Look
+        assert_eq!(route("rename", "Space"), Shell); // Space remains part of an inline file name
         assert_eq!((l("Ctrl+Shift+S"), l("Ctrl+F4"), l("Shift+Num+"), l("Num\u{2212}")), (Save, FocusAddr, Match(false), Match(true)));
         assert_eq!((l("Alt+1"), l("Alt+9"), l("Ctrl+Shift+Tab"), l("Ctrl+Shift+PgUp")), (NthTab(1), NthTab(9), CyclePane(-1), MoveTab(-1)));
         // Ctrl+E: the list's own (editor); the tree keeps Ctrl+Shift+E, the boxes keep their Ctrl+E
@@ -5800,7 +5983,7 @@ mod tests { tr("in", "안") }
             calls.set(calls.get() + 1);
             true
         };
-        let ctx = KeyCtx { addr: false, filt: false, tabs: true, panes: 9, typed_ago: None, list: &ask, in_main: &ask, renaming: &ask };
+        let ctx = KeyCtx { addr: false, filt: false, tabs: true, panes: 9, typed_ago: None, list: &ask, space_view: &ask, in_main: &ask, renaming: &ask };
         for k in ["Ctrl+Tab", "Ctrl+T", "Alt+←", "Ctrl+L", "Ctrl+Shift+F", "F5", "Ctrl+1", "F1"] {
             let (vk, ctrl, shift, alt) = cap_key(k);
             key_route(vk, ctrl, shift, alt, &ctx);

@@ -322,6 +322,7 @@ pub(crate) struct PeekView {
     pub(crate) busy: bool, // the shell's own dialogs are up: going inactive doesn't close the preview
     pub(crate) settle: i32, // timer ticks waited for the shell's progress window to go
     pub(crate) said: Option<String>, // what a screen reader was last told for the item shown (None: a new item)
+    pub(crate) direct: bool, // opened from an Everything result, not the Explorer list's focused item
 }
 
 /// What a screen reader says for the file on screen: its name first (so held arrows say what differs first),
@@ -363,12 +364,27 @@ fn view<R>(f: impl FnOnce(&mut PeekView) -> R) -> R {
 
 pub(crate) unsafe fn open_peek(i: usize) {
     let Some(fv) = view_of::<IFolderView2>(i) else { return };
-    let (main, dpi, open) = app(|a| (a.main, a.dpi, a.peek));
-    if !open.0.is_null() {
-        return;
-    }
     if fv.GetFocusedItem().unwrap_or(-1) < 0 {
         _ = MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    open_peek_window(i, None);
+}
+
+/// Opens Quick Look directly from an Everything result; it must not navigate the Explorer pane first.
+pub(crate) unsafe fn open_peek_path(i: usize, path: String, name: String) {
+    if !Path::new(&path).exists() {
+        _ = MessageBeep(MB_ICONWARNING);
+        set_note(format!("{}: {path}", tr("File is no longer available", "파일을 더 이상 사용할 수 없음")));
+        return;
+    }
+    open_peek_window(i, Some((path, name)));
+}
+
+unsafe fn open_peek_window(i: usize, direct: Option<(String, String)>) {
+    let direct_mode = direct.is_some();
+    let (main, dpi, open) = app(|a| (a.main, a.dpi, a.peek));
+    if !open.0.is_null() {
         return;
     }
     let s = |v: i32| v * dpi / 96;
@@ -379,17 +395,47 @@ pub(crate) unsafe fn open_peek(i: usize) {
     _ = ClientToScreen(main, &mut pt);
     // shown below, once a screen reader has its name: the first focus already says what it is
     let style = WS_POPUP | WS_CLIPCHILDREN;
-    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("GridsPeek"), w!(""), style, pt.x, pt.y, w, h, Some(main), None, None, None) else {
+    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("LatLatPeek"), w!(""), style, pt.x, pt.y, w, h, Some(main), None, None, None) else {
         return;
     };
     let square = DWMWCP_DONOTROUND;
     _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &square as *const _ as _, 4);
-    app(|a| (a.peek, a.peek_pane) = (h, i));
-    load_peek(false);
+    app(|a| {
+        (a.peek, a.peek_pane) = (h, i);
+        if let Some((_, name)) = &direct {
+            a.peek_name = name.clone();
+        }
+    });
+    view(|v| v.direct = direct.is_some());
+    if let Some((path, name)) = direct {
+        a11y_name(h, Some(&peek_speech(&name, &[], false, KO.load(Ordering::Relaxed))));
+        ask(Some(PeekReq { path, w: 0, h: 0, hwnd: 0, plain: false, fetch: false }));
+    } else {
+        load_peek(false);
+    }
     // the keys, read on opening only: show_item takes them off for the next file
     a11y_role(h, ROLE_SYSTEM_DIALOG);
-    a11y_desc(h, Some(tr("←/→: previous/next file · Esc: close · F2: rename · Del: Recycle Bin", "←/→: 이전·다음 파일 · Esc: 닫기 · F2: 이름 바꾸기 · Del: 휴지통")));
+    let desc = if direct_mode {
+        tr("←/→: previous/next search result · Esc: close", "←/→: 이전·다음 검색 결과 · Esc: 닫기")
+    } else {
+        tr("←/→: previous/next file · Esc: close · F2: rename · Del: Recycle Bin", "←/→: 이전·다음 파일 · Esc: 닫기 · F2: 이름 바꾸기 · Del: 휴지통")
+    };
+    a11y_desc(h, Some(desc));
     _ = ShowWindow(h, SW_SHOW);
+}
+
+/// Replaces the item shown by a direct Everything-result preview (used for ←/→ within its result set).
+pub(crate) unsafe fn show_peek_path(path: String, name: String) {
+    let h = app(|a| {
+        a.peek_name = name.clone();
+        a.peek
+    });
+    if h.0.is_null() {
+        return;
+    }
+    view(|v| v.direct = true);
+    a11y_name(h, Some(&peek_speech(&name, &[], false, KO.load(Ordering::Relaxed))));
+    ask(Some(PeekReq { path, w: 0, h: 0, hwnd: 0, plain: false, fetch: false }));
 }
 
 // Asks the worker for the pane's focused item at the picture area's size. plain: skip the preview handler.
@@ -456,6 +502,13 @@ unsafe fn ask(req: Option<PeekReq>) {
 // Next / previous in the view's own order. Only a real neighbour (S_OK, in range) that got selected moves it.
 pub(crate) unsafe fn step_peek(prev: bool) {
     close_rename();
+    if view(|v| v.direct) {
+        if !ev_peek_step(prev) {
+            _ = MessageBeep(MB_ICONWARNING);
+        }
+        refocus();
+        return;
+    }
     let Some(fv) = view_of::<IFolderView2>(app(|a| a.peek_pane)) else { return };
     let cur = fv.GetFocusedItem().unwrap_or(-1);
     let mut next = -1;
@@ -504,8 +557,13 @@ unsafe fn refocus() {
 
 pub(crate) unsafe fn close_peek(h: HWND) {
     let i = app(|a| a.peek_pane);
+    let direct = view(|v| v.direct);
     _ = DestroyWindow(h);
-    focus_view(i);
+    if direct {
+        ev_focus_filter(i);
+    } else {
+        focus_view(i);
+    }
 }
 
 // ---------- Del and F2 on the file shown ----------
@@ -558,6 +616,10 @@ fn shown_path() -> Option<String> {
 
 // Del: to the Recycle Bin (Shift+Del: for good), then the next file in the pane, or the previous, or closed.
 unsafe fn delete_peek(h: HWND, permanent: bool) {
+    if view(|v| v.direct) {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    }
     close_rename();
     let i = app(|a| a.peek_pane);
     let (Some(path), Some(fv), Some(sv)) = (shown_path(), view_of::<IFolderView2>(i), view_of::<IShellView>(i)) else {
@@ -627,6 +689,10 @@ fn rename_rects(title: RECT, fh: i32, dpi: i32) -> (RECT, RECT) {
 }
 
 unsafe fn start_rename(h: HWND) {
+    if view(|v| v.direct) {
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    }
     if view(|v| v.rename.is_some()) {
         return;
     }
@@ -854,7 +920,7 @@ unsafe fn handler_stream(path: &str) -> Result<IStream> {
 }
 
 // Made where Explorer makes them (prevhost.exe, out of process), given the file as a stream when they take one.
-// Only there: a third-party handler is never loaded into Grids itself. If it can't start out of process,
+// Only there: a third-party handler is never loaded into LatLat itself. If it can't start out of process,
 // the popup keeps its "no preview" view.
 unsafe fn host_handler(h: HWND, clsid: &GUID, path: &str, area: RECT) -> Result<IPreviewHandler> {
     let ph: IPreviewHandler = CoCreateInstance(clsid, None, CLSCTX_LOCAL_SERVER)?;
@@ -920,7 +986,7 @@ unsafe fn start_handler(h: HWND, gen: usize) {
     let st = geo_of(h).stage;
     let (w, ht) = (st.right - st.left - 2, st.bottom - st.top - 2);
     let style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN;
-    let Ok(win) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("GridsPeekHost"), w!(""), style, st.left + 1, st.top + 1, w, ht, Some(h), None, None, None) else {
+    let Ok(win) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("LatLatPeekHost"), w!(""), style, st.left + 1, st.top + 1, w, ht, Some(h), None, None, None) else {
         return ask_again(true, false);
     };
     view(|v| v.host_win = Some(win));
@@ -1923,7 +1989,7 @@ pub(crate) extern "system" fn peek_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 view(|v| (v.rename, v.drag, v.zoom, v.zwant, v.zsent, v.busy, v.settle) = (None, None, 0, None, None, false, 0));
                 unload_handler();
                 want_peek(None);
-                view(|v| (v.layout, v.y, v.x, v.said) = (None, 0, 0, None));
+                view(|v| (v.layout, v.y, v.x, v.said, v.direct) = (None, 0, 0, None, false));
                 app(|a| a.peek = HWND::default());
                 a11y_clear(h);
             }

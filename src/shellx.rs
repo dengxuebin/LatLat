@@ -13,7 +13,7 @@ use windows::Win32::UI::Controls::{
 };
 
 // Small shell extras: Shift+F7 new text file, "which program is using this?", Compare with WinMerge (⇄ menu).
-// Ported from Samek86/maguro, re-implemented for Grids.
+// Ported from Samek86/maguro, re-implemented for LatLat.
 
 // ⇄ menu commands (menu-local, returned by TrackPopupMenu)
 pub(crate) const ID_INUSE: usize = 1130;
@@ -206,7 +206,7 @@ pub(crate) unsafe fn group_into_folder(i: usize, picked: std::result::Result<Vec
 // Worker thread. The new folder's path once every item is in it; None after a failure or a cancel, with
 // the folder removed again if it is still empty, and said where things are if only some got moved.
 unsafe fn group_work(srcs: &[String], dir: &str, base: &str) -> Option<String> {
-    let warn = |text: String| _ = MessageBoxW(None, &HSTRING::from(text), w!("Grids"), MB_ICONWARNING);
+    let warn = |text: String| _ = MessageBoxW(None, &HSTRING::from(text), w!("LatLat"), MB_ICONWARNING);
     let mut new = None;
     for k in 1..=999 {
         let p = Path::new(dir).join(group_name(base, k));
@@ -334,7 +334,7 @@ pub(crate) unsafe fn start_stamp_copy(i: usize, picked: std::result::Result<Vec<
             Err(e) => {
                 if e.code() != COPYENGINE_E_USER_CANCELLED && e.code() != ERROR_CANCELLED.to_hresult() {
                     let text = HSTRING::from(format!("{}{}", tr("Copying failed: ", "복사하지 못했습니다: "), e.message()));
-                    MessageBoxW(None, &text, w!("Grids"), MB_ICONWARNING);
+                    MessageBoxW(None, &text, w!("LatLat"), MB_ICONWARNING);
                 }
             }
         }
@@ -376,7 +376,7 @@ unsafe fn stamp_work(srcs: &[String], dir: &str) -> Result<(String, bool)> {
 pub(crate) unsafe fn stamped_msg() {
     let Some((n, first, aborted)) = STAMPED.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
     let note = stamped_note(KO.load(Ordering::Relaxed), n, &first, aborted);
-    // a big folder may end with Grids behind or minimized: said once it is back, as a finished copy is
+    // a big folder may end with LatLat behind or minimized: said once it is back, as a finished copy is
     let main = app(|a| a.main);
     if !app_in_front() || IsIconic(main).as_bool() || !IsWindowVisible(main).as_bool() {
         say_when_back(note);
@@ -689,7 +689,7 @@ pub(crate) fn holder_line(app: &str, exe: &str, pid: u32) -> String {
     }
 }
 
-// Never Grids itself, Explorer (the desktop and taskbar) or a critical system process.
+// Never LatLat itself, Explorer (the desktop and taskbar) or a critical system process.
 pub(crate) fn may_close(kind: RM_APP_TYPE, pid: u32, me: u32) -> bool {
     pid != me && kind != RmExplorer && kind != RmCritical
 }
@@ -724,7 +724,7 @@ pub(crate) unsafe fn task_dialog(cfg: &TASKDIALOGCONFIG) -> Option<(i32, i32)> {
 // Retry checks again, Switch brings the program forward, Close asks it politely to quit (never forced).
 // Returns true when, at the end, no program holds the files any more.
 pub(crate) unsafe fn who_uses(owner: HWND, paths: &[String]) -> bool {
-    let title = HSTRING::from("Grids");
+    let title = HSTRING::from("LatLat");
     let what = match paths {
         [one] => one.rsplit('\\').next().unwrap_or(one).to_string(),
         _ => tr("{n} items", "{n}개 항목").replace("{n}", &paths.len().to_string()),
@@ -798,7 +798,7 @@ pub(crate) unsafe fn who_uses(owner: HWND, paths: &[String]) -> bool {
             }
             BTN_CLOSE => {
                 if !may_close(h.kind, pid, GetCurrentProcessId()) {
-                    MessageBoxW(Some(owner), &HSTRING::from(tr("Grids does not close Windows Explorer, system processes or itself.", "Grids는 Windows 탐색기, 시스템 프로세스, 자기 자신은 닫지 않습니다.")), &title, MB_ICONWARNING);
+                    MessageBoxW(Some(owner), &HSTRING::from(tr("LatLat does not close Windows Explorer, system processes or itself.", "LatLat는 Windows 탐색기, 시스템 프로세스, 자기 자신은 닫지 않습니다.")), &title, MB_ICONWARNING);
                     continue;
                 }
                 let ask = HSTRING::from(format!("{}\n\n{}", tr("Ask this program to close? Unsaved work there may prompt you.", "이 프로그램에 닫기를 요청할까요? 저장하지 않은 작업이 있으면 그 프로그램이 물어봅니다."), h.name));
@@ -875,14 +875,14 @@ unsafe fn run_winmerge(exe: &str, left: &str, right: &str) {
     }
 }
 
-// ---------- "Open in Grids" in Explorer's right-click menu ----------
-// Per user only (HKCU\Software\Classes): no admin rights. The registry is the only record, nothing in grids.ini.
+// ---------- "Open in LatLat" in Explorer's right-click menu ----------
+// Per user only (HKCU\Software\Classes): no admin rights. The registry is the only record, nothing in latlat.ini.
 
 const CTX_BASE: &str = r"Software\Classes";
 // fixed names: only these three verbs are ever written or deleted
-const CTX_KEYS: [&str; 3] = [r"Directory\shell\Grids", r"Directory\Background\shell\Grids", r"Drive\shell\Grids"];
-// value on Grids' own keys: a "Grids" verb without it belongs to something else and is left alone
-const CTX_MARK: &str = "GridsMenu";
+const CTX_KEYS: [&str; 3] = [r"Directory\shell\LatLat", r"Directory\Background\shell\LatLat", r"Drive\shell\LatLat"];
+// value on LatLat' own keys: a "LatLat" verb without it belongs to something else and is left alone
+const CTX_MARK: &str = "LatLatMenu";
 
 /// The menu's command: folder mode (never a session), and `\.` after %V so a drive root "D:\"
 /// does not end in `\"` and eat its closing quote. menu_args takes the `\.` off again.
@@ -931,12 +931,12 @@ unsafe fn reg_has(key: &str) -> bool {
     found
 }
 
-// absent, or carrying Grids' mark
+// absent, or carrying LatLat' mark
 unsafe fn ctx_free(key: &str) -> bool {
     !reg_has(key) || reg_text(key, Some(CTX_MARK)).is_some()
 }
 
-// on = all three carry Grids' mark and run this exe (same test ctx_remove uses, so "on" can always be removed)
+// on = all three carry LatLat' mark and run this exe (same test ctx_remove uses, so "on" can always be removed)
 unsafe fn ctx_on_at(base: &str, exe: &str) -> bool {
     CTX_KEYS.iter().all(|k| {
         let key = format!(r"{base}\{k}");
@@ -947,7 +947,7 @@ unsafe fn ctx_on_at(base: &str, exe: &str) -> bool {
 unsafe fn ctx_write(base: &str, exe: &str, label: &str) -> bool {
     CTX_KEYS.iter().all(|k| {
         let key = format!(r"{base}\{k}");
-        // the mark first, so a half-written key is still Grids' to clean up
+        // the mark first, so a half-written key is still LatLat' to clean up
         reg_put(&key, Some(CTX_MARK), "1")
             && reg_put(&key, None, label)
             && reg_put(&key, Some("Icon"), &format!(r#""{exe}",0"#))
@@ -955,7 +955,7 @@ unsafe fn ctx_write(base: &str, exe: &str, label: &str) -> bool {
     })
 }
 
-// deletes Grids' own keys (a foreign "Grids" verb stays); true = none of Grids' is left
+// deletes LatLat' own keys (a foreign "LatLat" verb stays); true = none of LatLat' is left
 unsafe fn ctx_remove(base: &str) -> bool {
     CTX_KEYS.iter().fold(true, |ok, k| {
         let key = format!(r"{base}\{k}");
@@ -968,7 +968,7 @@ unsafe fn ctx_remove(base: &str) -> bool {
 unsafe fn set_ctx_at(base: &str, exe: &str, label: &str, on: bool) -> bool {
     if on {
         if !CTX_KEYS.iter().all(|k| ctx_free(&format!(r"{base}\{k}"))) {
-            return false; // another program's "Grids" verb: nothing touched
+            return false; // another program's "LatLat" verb: nothing touched
         }
         if ctx_write(base, exe, label) {
             return true;
@@ -984,7 +984,7 @@ unsafe fn set_ctx_at(base: &str, exe: &str, label: &str, on: bool) -> bool {
     }
 }
 
-/// Checked in the View menu only when the menu runs this exe: after moving Grids, one click registers the new path.
+/// Checked in the View menu only when the menu runs this exe: after moving LatLat, one click registers the new path.
 pub(crate) unsafe fn ctx_menu_on() -> bool {
     this_exe().is_some_and(|e| ctx_on_at(CTX_BASE, &e))
 }
@@ -1009,48 +1009,48 @@ pub(crate) unsafe fn set_ctx_menu(on: bool) -> bool {
 // View menu click: flips what is really registered, with a note either way.
 pub(crate) unsafe fn toggle_ctx_menu() {
     let on = !ctx_menu_on();
-    let was_default = default_on_at(CTX_BASE); // off also turns "open folders in Grids" off: say so
+    let was_default = default_on_at(CTX_BASE); // off also turns "open folders in LatLat" off: say so
     let ok = set_ctx_menu(on);
     if !ok {
         _ = MessageBeep(MB_ICONWARNING);
     }
     let text = match (ok, on) {
         (true, true) => tr(
-            "\"Open in Grids\" added to Explorer's right-click menu (Windows 11: under Show more options)",
-            "탐색기 오른쪽 클릭 메뉴에 \"Grids에서 열기\"를 넣음 (Windows 11: '더 많은 옵션 표시' 안)",
+            "\"Open in LatLat\" added to Explorer's right-click menu (Windows 11: under Show more options)",
+            "탐색기 오른쪽 클릭 메뉴에 \"LatLat에서 열기\"를 넣음 (Windows 11: '더 많은 옵션 표시' 안)",
         ),
         (true, false) if was_default => tr(
-            "\"Open in Grids\" removed from Explorer's right-click menu · folders open in Explorer again",
-            "탐색기 오른쪽 클릭 메뉴에서 \"Grids에서 열기\"를 뺌 · 폴더도 다시 탐색기로 열림",
+            "\"Open in LatLat\" removed from Explorer's right-click menu · folders open in Explorer again",
+            "탐색기 오른쪽 클릭 메뉴에서 \"LatLat에서 열기\"를 뺌 · 폴더도 다시 탐색기로 열림",
         ),
-        (true, false) => tr("\"Open in Grids\" removed from Explorer's right-click menu", "탐색기 오른쪽 클릭 메뉴에서 \"Grids에서 열기\"를 뺌"),
-        (false, true) => tr("Could not add \"Open in Grids\" to Explorer's menu", "탐색기 메뉴에 \"Grids에서 열기\"를 등록하지 못함"),
-        (false, false) => tr("Could not remove \"Open in Grids\" from Explorer's menu", "탐색기 메뉴에서 \"Grids에서 열기\"를 빼지 못함"),
+        (true, false) => tr("\"Open in LatLat\" removed from Explorer's right-click menu", "탐색기 오른쪽 클릭 메뉴에서 \"LatLat에서 열기\"를 뺌"),
+        (false, true) => tr("Could not add \"Open in LatLat\" to Explorer's menu", "탐색기 메뉴에 \"LatLat에서 열기\"를 등록하지 못함"),
+        (false, false) => tr("Could not remove \"Open in LatLat\" from Explorer's menu", "탐색기 메뉴에서 \"LatLat에서 열기\"를 빼지 못함"),
     };
     app(|a| a.note = Some((text.into(), Instant::now() + Duration::from_secs(3))));
     update_status();
 }
 
 fn ctx_label() -> &'static str {
-    tr("Open in Grids", "Grids에서 열기")
+    tr("Open in LatLat", "LatLat에서 열기")
 }
 
-// ---------- folders open in Grids instead of Explorer ----------
+// ---------- folders open in LatLat instead of Explorer ----------
 // (Directory Opus' Explorer Replacement, XYplorer's / Total Commander's "default file manager")
-// The (Default) value of HKCU's Directory\shell and Drive\shell names the verb a double-click runs: "Grids" is
-// the "Open in Grids" verb above. What was there before is kept beside it in DEF_PREV and put back on off.
+// The (Default) value of HKCU's Directory\shell and Drive\shell names the verb a double-click runs: "LatLat" is
+// the "Open in LatLat" verb above. What was there before is kept beside it in DEF_PREV and put back on off.
 
 const DEF_KEYS: [&str; 2] = [r"Directory\shell", r"Drive\shell"];
-const DEF_VERB: &str = "Grids";
-const DEF_PREV: &str = "GridsPrevDefault";
+const DEF_VERB: &str = "LatLat";
+const DEF_PREV: &str = "LatLatPrevDefault";
 
-/// A (Default) Grids may take: none, empty, Windows' own "none", or Grids already. Anything else is another
+/// A (Default) LatLat may take: none, empty, Windows' own "none", or LatLat already. Anything else is another
 /// file manager's and is left alone.
 pub(crate) fn default_free(cur: Option<&str>) -> bool {
-    cur.map_or(true, |v| v.is_empty() || v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case(DEF_VERB))
+    cur.map_or(true, |v| v.is_empty() || v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("Grids") || v.eq_ignore_ascii_case(DEF_VERB))
 }
 
-/// The program a verb's command runs: `"C:\x\grids.exe" --folder "%V\."` → `C:\x\grids.exe`.
+/// The program a verb's command runs: `"C:\x\latlat.exe" --folder "%V\."` → `C:\x\latlat.exe`.
 pub(crate) fn command_exe(cmd: &str) -> Option<&str> {
     cmd.trim().strip_prefix('"')?.split('"').next().filter(|s| !s.is_empty())
 }
@@ -1063,12 +1063,12 @@ unsafe fn reg_unset(key: &str, name: Option<&str>) -> bool {
     r.is_ok() || r == ERROR_FILE_NOT_FOUND || !reg_has(key)
 }
 
-// on = either key's (Default) is Grids: Grids' own panes then open folders themselves, and off clears what is left
+// on = either key's (Default) is LatLat: LatLat' own panes then open folders themselves, and off clears what is left
 unsafe fn default_on_at(base: &str) -> bool {
     DEF_KEYS.iter().any(|k| reg_text(&format!(r"{base}\{k}"), None).is_some_and(|v| v.eq_ignore_ascii_case(DEF_VERB)))
 }
 
-// one key to Grids, the value it had kept first (a second "on" keeps the first one's record)
+// one key to LatLat, the value it had kept first (a second "on" keeps the first one's record)
 unsafe fn def_take(key: &str) -> bool {
     let cur = reg_text(key, None);
     let mine = cur.as_deref().is_some_and(|v| v.eq_ignore_ascii_case(DEF_VERB));
@@ -1076,7 +1076,7 @@ unsafe fn def_take(key: &str) -> bool {
         && reg_put(key, None, DEF_VERB)
 }
 
-// one key back: only while it still says Grids (another program's later choice stays); nothing kept → no value
+// one key back: only while it still says LatLat (another program's later choice stays); nothing kept → no value
 unsafe fn def_give_back(key: &str) -> bool {
     if reg_text(key, None).is_some_and(|v| v.eq_ignore_ascii_case(DEF_VERB)) {
         let back = match reg_text(key, Some(DEF_PREV)).filter(|p| !p.is_empty()) {
@@ -1101,7 +1101,7 @@ unsafe fn def_take_all(keys: &[String]) -> bool {
     false
 }
 
-// On: "Open in Grids" for this exe first (the verb the default names), then both (Default)s, all or nothing;
+// On: "Open in LatLat" for this exe first (the verb the default names), then both (Default)s, all or nothing;
 // another program's default: nothing touched. Off: both back. True = done as asked.
 unsafe fn set_default_at(base: &str, exe: &str, label: &str, on: bool) -> bool {
     let keys = DEF_KEYS.map(|k| format!(r"{base}\{k}"));
@@ -1124,8 +1124,8 @@ unsafe fn set_default_at(base: &str, exe: &str, label: &str, on: bool) -> bool {
     false
 }
 
-// The default names Grids, but a Grids verb is gone or runs an exe that is not there (Grids moved or deleted).
-// A Grids verb that still works, even another copy's, is left alone; so is a "Grids" verb that isn't Grids'.
+// The default names LatLat, but a LatLat verb is gone or runs an exe that is not there (LatLat moved or deleted).
+// A LatLat verb that still works, even another copy's, is left alone; so is a "LatLat" verb that isn't LatLat'.
 unsafe fn default_stale_at(base: &str, exists: impl Fn(&str) -> bool) -> bool {
     default_on_at(base)
         && CTX_KEYS.iter().any(|k| {
@@ -1149,7 +1149,7 @@ unsafe fn repair_default_at(base: &str, exe: &str, label: &str, exists: impl Fn(
 }
 
 /// Checked in the View menu, and asked by a pane at each double-click / Enter on an item: only the (Default)
-/// value, so right after Grids was moved its own panes still never launch a path that is gone.
+/// value, so right after LatLat was moved its own panes still never launch a path that is gone.
 pub(crate) unsafe fn default_open_on() -> bool {
     default_on_at(CTX_BASE)
 }
@@ -1161,7 +1161,7 @@ unsafe fn set_default_open(on: bool) -> bool {
     ok
 }
 
-/// Once at start: folders set to open in Grids whose grids.exe was moved or deleted get this exe; failing that,
+/// Once at start: folders set to open in LatLat whose latlat.exe was moved or deleted get this exe; failing that,
 /// Explorer opens them again and the status line says so.
 pub(crate) unsafe fn repair_default_open() {
     let Some(exe) = this_exe() else { return };
@@ -1170,8 +1170,8 @@ pub(crate) unsafe fn repair_default_open() {
     if !ok {
         _ = MessageBeep(MB_ICONWARNING);
         let text = tr(
-            "Grids was moved and could not take folder opening over again: Explorer opens folders now",
-            "Grids 위치가 바뀌어 폴더 열기를 다시 맡지 못함: 지금은 탐색기가 폴더를 엶",
+            "LatLat was moved and could not take folder opening over again: Explorer opens folders now",
+            "LatLat 위치가 바뀌어 폴더 열기를 다시 맡지 못함: 지금은 탐색기가 폴더를 엶",
         );
         app(|a| a.note = Some((text.into(), Instant::now() + Duration::from_secs(5))));
     }
@@ -1182,18 +1182,18 @@ pub(crate) unsafe fn toggle_default_open(owner: HWND) {
     let on = !default_open_on();
     if on {
         let exe = this_exe().unwrap_or_default();
-        let title = HSTRING::from(tr("Open folders in Grids instead of Explorer?", "폴더를 탐색기 대신 Grids로 열까요?"));
+        let title = HSTRING::from(tr("Open folders in LatLat instead of Explorer?", "폴더를 탐색기 대신 LatLat로 열까요?"));
         let body = HSTRING::from(
             [
                 tr(
-                    "Double-clicking a folder or drive on the desktop or in Explorer opens it in the active pane of Grids, also inside Explorer windows. For an Explorer window: right-click > Open in new window.",
-                    "바탕 화면이나 탐색기에서 폴더·드라이브를 더블클릭하면 탐색기 창 안에서도 Grids의 지금 패널에서 열립니다. 탐색기 창이 필요하면 오른쪽 클릭 > 새 창에서 열기.",
+                    "Double-clicking a folder or drive on the desktop or in Explorer opens it in the active pane of LatLat, also inside Explorer windows. For an Explorer window: right-click > Open in new window.",
+                    "바탕 화면이나 탐색기에서 폴더·드라이브를 더블클릭하면 탐색기 창 안에서도 LatLat의 지금 패널에서 열립니다. 탐색기 창이 필요하면 오른쪽 클릭 > 새 창에서 열기.",
                 ),
-                tr("\"Open in Grids\" is added to the right-click menu too. It runs:", "오른쪽 클릭 메뉴에 \"Grids에서 열기\"도 함께 들어갑니다. 실행할 파일:"),
+                tr("\"Open in LatLat\" is added to the right-click menu too. It runs:", "오른쪽 클릭 메뉴에 \"LatLat에서 열기\"도 함께 들어갑니다. 실행할 파일:"),
                 &exe,
                 tr(
-                    "Turn this off before you delete or move grids.exe. If you forget, run Grids again from anywhere and it is fixed.",
-                    "grids.exe를 지우거나 옮기기 전에 이 항목을 끄세요. 잊었다면 Grids를 아무 위치에서나 다시 실행하면 고쳐집니다.",
+                    "Turn this off before you delete or move latlat.exe. If you forget, run LatLat again from anywhere and it is fixed.",
+                    "latlat.exe를 지우거나 옮기기 전에 이 항목을 끄세요. 잊었다면 LatLat를 아무 위치에서나 다시 실행하면 고쳐집니다.",
                 ),
             ]
             .join("\n\n"),
@@ -1208,13 +1208,13 @@ pub(crate) unsafe fn toggle_default_open(owner: HWND) {
     }
     let text = match (ok, on) {
         (true, true) => tr(
-            "Folders now open in Grids · for an Explorer window: right-click > Open in new window",
-            "탐색기에서 폴더를 더블클릭해도 Grids로 열립니다 · 탐색기 창은 오른쪽 클릭 > 새 창에서 열기",
+            "Folders now open in LatLat · for an Explorer window: right-click > Open in new window",
+            "탐색기에서 폴더를 더블클릭해도 LatLat로 열립니다 · 탐색기 창은 오른쪽 클릭 > 새 창에서 열기",
         ),
         (true, false) => tr("Folders open in Explorer again", "폴더가 다시 탐색기로 열립니다"),
         (false, true) => tr(
-            "Could not make folders open in Grids (another program may open them already)",
-            "폴더를 Grids로 열도록 바꾸지 못함 (다른 프로그램이 이미 맡고 있을 수 있음)",
+            "Could not make folders open in LatLat (another program may open them already)",
+            "폴더를 LatLat로 열도록 바꾸지 못함 (다른 프로그램이 이미 맡고 있을 수 있음)",
         ),
         (false, false) => tr("Could not give folder opening back to Explorer", "폴더 열기를 탐색기로 되돌리지 못함"),
     };
@@ -1310,7 +1310,7 @@ unsafe fn explorer_menu(menu: HMENU, src: usize) {
 // The folder the pane shows now, by its ID list (This PC, the Recycle Bin, a library, a network place too), in an
 // Explorer window with the pane's selection (up to EXPLORER_MAX, in view order) selected there. Only the folder,
 // by its "Open in new window" verb ("explore" failing that), when nothing is selected, when the items aren't the
-// folder's own (a library, search results), or when folders are set to open in Grids: Explorer's folder default
+// folder's own (a library, search results), or when folders are set to open in LatLat: Explorer's folder default
 // would bring them back here. Not from inside app(): the shell may take a moment.
 pub(crate) unsafe fn reveal_in_explorer(src: usize) {
     let name = app(|a| a.panes[src].as_ref().map_or_else(|| a.s.paths[src].clone(), |p| p.disp.clone()));
@@ -1528,12 +1528,12 @@ mod tests {
 
     #[test]
     fn explorer_menu_command() {
-        let exe = r"C:\Program Files\My Tools\grids.exe";
-        assert_eq!(ctx_command(exe), r#""C:\Program Files\My Tools\grids.exe" --folder "%V\.""#);
+        let exe = r"C:\Program Files\My Tools\latlat.exe";
+        assert_eq!(ctx_command(exe), r#""C:\Program Files\My Tools\latlat.exe" --folder "%V\.""#);
         assert!(ctx_owned(&ctx_command(exe), exe));
         assert!(ctx_owned(&format!("  {}  ", ctx_command(&exe.to_uppercase())), exe)); // case and stray spaces
-        assert!(!ctx_owned(&ctx_command(r"D:\old\grids.exe"), exe)); // moved exe: not checked, one click re-registers
-        assert!(!ctx_owned(r#""C:\Program Files\My Tools\grids.exe" "%V""#, exe));
+        assert!(!ctx_owned(&ctx_command(r"D:\old\latlat.exe"), exe)); // moved exe: not checked, one click re-registers
+        assert!(!ctx_owned(r#""C:\Program Files\My Tools\latlat.exe" "%V""#, exe));
         // what Explorer passes after %V is filled in, split by Windows' own rules, then cleaned and resolved
         let run = |v: &str| menu_args(split(&ctx_command(exe).replace("%V", v)).into_iter().skip(1).collect());
         assert_eq!(run(r"D:\"), [FOLDER_FLAG, r"D:\"]);
@@ -1548,29 +1548,29 @@ mod tests {
     #[test]
     fn explorer_menu_registry_round_trip() {
         // a scratch branch of HKCU, never the real Software\Classes
-        let (root, base) = (r"Software\GridsTest", r"Software\GridsTest\Classes");
-        let exe = r"C:\Tools Dir\grids.exe";
+        let (root, base) = (r"Software\LatLatTest", r"Software\LatLatTest\Classes");
+        let exe = r"C:\Tools Dir\latlat.exe";
         unsafe {
             _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(root));
             assert!(!ctx_on_at(base, exe));
-            assert!(set_ctx_at(base, exe, "Open in Grids", true));
-            assert!(ctx_on_at(base, exe) && !ctx_on_at(base, r"D:\other\grids.exe"));
+            assert!(set_ctx_at(base, exe, "Open in LatLat", true));
+            assert!(ctx_on_at(base, exe) && !ctx_on_at(base, r"D:\other\latlat.exe"));
             for k in CTX_KEYS {
                 let key = format!(r"{base}\{k}");
-                assert_eq!(reg_text(&key, None).as_deref(), Some("Open in Grids"));
-                assert_eq!(reg_text(&key, Some("Icon")).as_deref(), Some(r#""C:\Tools Dir\grids.exe",0"#));
+                assert_eq!(reg_text(&key, None).as_deref(), Some("Open in LatLat"));
+                assert_eq!(reg_text(&key, Some("Icon")).as_deref(), Some(r#""C:\Tools Dir\latlat.exe",0"#));
                 assert_eq!(reg_text(&format!(r"{key}\command"), None), Some(ctx_command(exe)));
             }
             // moved exe: the marked keys are rewritten in place
-            assert!(set_ctx_at(base, r"D:\new\grids.exe", "Grids에서 열기", true));
-            assert!(ctx_on_at(base, r"D:\new\grids.exe") && !ctx_on_at(base, exe));
+            assert!(set_ctx_at(base, r"D:\new\latlat.exe", "LatLat에서 열기", true));
+            assert!(ctx_on_at(base, r"D:\new\latlat.exe") && !ctx_on_at(base, exe));
             assert!(set_ctx_at(base, exe, "x", false));
             assert!(CTX_KEYS.iter().all(|k| !reg_has(&format!(r"{base}\{k}"))));
-            assert!(reg_has(&format!(r"{base}\Directory\shell"))); // only the Grids verbs go
-            // someone else's "Grids" verb (no mark): neither taken over nor deleted
+            assert!(reg_has(&format!(r"{base}\Directory\shell"))); // only the LatLat verbs go
+            // someone else's "LatLat" verb (no mark): neither taken over nor deleted
             let foreign = format!(r"{base}\{}", CTX_KEYS[2]);
             assert!(reg_put(&foreign, None, "theirs"));
-            assert!(!set_ctx_at(base, exe, "Open in Grids", true));
+            assert!(!set_ctx_at(base, exe, "Open in LatLat", true));
             assert!(!reg_has(&format!(r"{base}\{}", CTX_KEYS[0])));
             assert!(set_ctx_at(base, exe, "x", false));
             assert_eq!(reg_text(&foreign, None).as_deref(), Some("theirs"));
@@ -1584,29 +1584,29 @@ mod tests {
     }
 
     #[test]
-    fn folders_open_in_grids_round_trip() {
+    fn folders_open_in_latlat_round_trip() {
         assert!(default_free(None) && default_free(Some("")) && default_free(Some("none")) && default_free(Some("grids")));
         assert!(!default_free(Some("Opus")) && !default_free(Some("open")));
-        assert_eq!(command_exe(&ctx_command(r"C:\Tools Dir\grids.exe")), Some(r"C:\Tools Dir\grids.exe"));
+        assert_eq!(command_exe(&ctx_command(r"C:\Tools Dir\latlat.exe")), Some(r"C:\Tools Dir\latlat.exe"));
         assert_eq!(command_exe(r#"  "D:\g.exe" x"#), Some(r"D:\g.exe"));
         assert_eq!(command_exe(r"D:\g.exe x"), None);
         assert_eq!(command_exe(r#""""#), None);
         // a scratch branch of HKCU, never the real Software\Classes
-        let (root, base) = (r"Software\GridsTestDef", r"Software\GridsTestDef\Classes");
-        let exe = r"C:\Tools Dir\grids.exe";
+        let (root, base) = (r"Software\LatLatTestDef", r"Software\LatLatTestDef\Classes");
+        let exe = r"C:\Tools Dir\latlat.exe";
         let (dir, drive) = (format!(r"{base}\{}", DEF_KEYS[0]), format!(r"{base}\{}", DEF_KEYS[1]));
         unsafe {
             let fresh = || _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(root));
             fresh();
             // nothing there before (the usual HKCU): on, then off leaves no (Default) and no record
             assert!(!default_on_at(base));
-            assert!(set_default_at(base, exe, "Open in Grids", true));
+            assert!(set_default_at(base, exe, "Open in LatLat", true));
             assert!(default_on_at(base) && ctx_on_at(base, exe)); // the verb the default names is there
             for k in [&dir, &drive] {
                 assert_eq!(reg_text(k, None).as_deref(), Some(DEF_VERB));
                 assert_eq!(reg_text(k, Some(DEF_PREV)).as_deref(), Some(""));
             }
-            assert!(set_default_at(base, exe, "Open in Grids", true)); // twice: the first record stays
+            assert!(set_default_at(base, exe, "Open in LatLat", true)); // twice: the first record stays
             assert_eq!(reg_text(&dir, Some(DEF_PREV)).as_deref(), Some(""));
             assert!(set_default_at(base, exe, "x", false));
             assert!(!default_on_at(base));
@@ -1619,20 +1619,20 @@ mod tests {
             // a value that was there ("none") comes back as it was
             fresh();
             assert!(reg_put(&dir, None, "none"));
-            assert!(set_default_at(base, exe, "Open in Grids", true));
+            assert!(set_default_at(base, exe, "Open in LatLat", true));
             assert!(set_default_at(base, exe, "x", false));
             assert_eq!(reg_text(&dir, None).as_deref(), Some("none"));
             assert_eq!(reg_text(&drive, None), None);
             // another file manager is the default: nothing touched, not even the right-click item
             fresh();
             assert!(reg_put(&drive, None, "Opus"));
-            assert!(!set_default_at(base, exe, "Open in Grids", true));
+            assert!(!set_default_at(base, exe, "Open in LatLat", true));
             assert_eq!(reg_text(&drive, None).as_deref(), Some("Opus"));
             assert_eq!(reg_text(&dir, None), None);
             assert!(!reg_has(&format!(r"{base}\{}", CTX_KEYS[0])));
             // changed by another program while on: off leaves its choice and drops only the record
             fresh();
-            assert!(set_default_at(base, exe, "Open in Grids", true));
+            assert!(set_default_at(base, exe, "Open in LatLat", true));
             assert!(reg_put(&drive, None, "Opus"));
             assert!(set_default_at(base, exe, "x", false));
             assert_eq!(reg_text(&drive, None).as_deref(), Some("Opus"));
@@ -1645,30 +1645,30 @@ mod tests {
             assert!(!def_take_all(&[dir.clone(), bad]));
             assert_eq!(reg_text(&dir, None).as_deref(), Some("none"));
             assert_eq!(reg_text(&dir, Some(DEF_PREV)), None);
-            // Grids moved and its verbs can't be written again (another "Grids" verb took one key): folders go back
+            // LatLat moved and its verbs can't be written again (another "LatLat" verb took one key): folders go back
             fresh();
-            assert!(set_default_at(base, exe, "Open in Grids", true));
+            assert!(set_default_at(base, exe, "Open in LatLat", true));
             let theirs = format!(r"{base}\{}", CTX_KEYS[1]);
             _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(theirs.as_str()));
             assert!(reg_put(&theirs, None, "theirs"));
-            assert_eq!(repair_default_at(base, r"D:\new\grids.exe", "Open in Grids", |_| false), Some(false));
+            assert_eq!(repair_default_at(base, r"D:\new\latlat.exe", "Open in LatLat", |_| false), Some(false));
             assert!(!default_on_at(base) && reg_text(&dir, None).is_none());
             assert_eq!(reg_text(&theirs, None).as_deref(), Some("theirs"));
             fresh();
-            assert!(set_default_at(base, exe, "Open in Grids", true));
-            // Grids moved: the start rewrites the verbs for the new exe; a copy that still works is left alone
-            let moved = r"D:\new\grids.exe";
-            assert_eq!(repair_default_at(base, moved, "Open in Grids", |p| p == exe), None);
+            assert!(set_default_at(base, exe, "Open in LatLat", true));
+            // LatLat moved: the start rewrites the verbs for the new exe; a copy that still works is left alone
+            let moved = r"D:\new\latlat.exe";
+            assert_eq!(repair_default_at(base, moved, "Open in LatLat", |p| p == exe), None);
             assert!(ctx_on_at(base, exe));
-            assert_eq!(repair_default_at(base, moved, "Open in Grids", |p| p == moved), Some(true));
+            assert_eq!(repair_default_at(base, moved, "Open in LatLat", |p| p == moved), Some(true));
             assert!(ctx_on_at(base, moved) && default_on_at(base));
             // a verb gone while the default still names it: written again
             _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(format!(r"{base}\{}", CTX_KEYS[2]).as_str()));
-            assert_eq!(repair_default_at(base, moved, "Open in Grids", |_| true), Some(true));
+            assert_eq!(repair_default_at(base, moved, "Open in LatLat", |_| true), Some(true));
             assert!(ctx_on_at(base, moved));
             // not on: nothing to repair
             assert!(set_default_at(base, moved, "x", false));
-            assert_eq!(repair_default_at(base, exe, "Open in Grids", |_| false), None);
+            assert_eq!(repair_default_at(base, exe, "Open in LatLat", |_| false), None);
             assert!(ctx_on_at(base, moved));
             fresh();
         }

@@ -1,6 +1,6 @@
 use crate::*;
 
-// ---------- session (grids.ini next to the exe; named sessions are the same format as .grids) ----------
+// ---------- session (latlat.ini next to the exe; named sessions are the same format as .grids) ----------
 
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) struct Session {
@@ -11,34 +11,37 @@ pub(crate) struct Session {
     pub(crate) heights: Vec<usize>,   // panes per column, left to right (1..=4 columns of 1..=4)
     pub(crate) colr: Vec<f64>,        // column width ratios
     pub(crate) rowr: Vec<Vec<f64>>,   // row height ratios, per column
+    pub(crate) layout_tree: Option<layout_tree::LayoutTree>, // v1 recursive split tree; None means legacy grid layout
     pub(crate) active: usize,
     pub(crate) paths: Vec<String>,     // parsing names per pane slot (numbered down each column, left to right)
     pub(crate) views: Vec<(i32, i32)>, // (FOLDERVIEWMODE, icon size); 0 = shell default
     pub(crate) accent: u32,            // selection colour 0xRRGGBB, light theme
     pub(crate) accent_dark: u32,       // selection colour, dark theme
     pub(crate) accent_sys: bool,       // shown instead: Windows' accent colour, in a shade for the theme (sys_accent)
+    pub(crate) theme: u8,               // application colour theme: 0 Classic, 1 One, 2 Nord, 3 Dracula
     pub(crate) dark: bool,
     pub(crate) follow: bool,           // dark follows Windows' app light/dark setting (on for a new install)
     pub(crate) dblup: bool,            // double-click on empty space goes to the parent folder
     pub(crate) tree: bool,             // folder tree shown (side keeps its width while hidden)
     pub(crate) tree_quick: bool,       // Explorer's Quick access (its pinned folders) as the tree's first root
-    pub(crate) hotkey: bool,          // Win+Alt+E brings Grids to the front, app-wide (not part of a layout)
-    pub(crate) dlgjump: bool,          // Ctrl+Alt+G in other apps' file dialogs lists Grids' folders (dialog_jump.rs)
-    pub(crate) bring_here: bool,       // called (Win+Alt+E, the icon, a second start) from another virtual desktop: Grids moves there, app-wide
-    pub(crate) to_mouse: bool,         // Win+Alt+E with the mouse on another monitor: Grids moves to that one (window_ui.rs), app-wide
-    pub(crate) tray: bool,             // minimized, Grids leaves the taskbar for a notification area icon (tray.rs), app-wide
+    pub(crate) hotkey: bool,          // Win+Alt+E brings LatLat to the front, app-wide (not part of a layout)
+    pub(crate) dlgjump: bool,          // Ctrl+Alt+G in other apps' file dialogs lists LatLat' folders (dialog_jump.rs)
+    pub(crate) bring_here: bool,       // called (Win+Alt+E, the icon, a second start) from another virtual desktop: LatLat moves there, app-wide
+    pub(crate) to_mouse: bool,         // Win+Alt+E with the mouse on another monitor: LatLat moves to that one (window_ui.rs), app-wide
+    pub(crate) tray: bool,             // minimized, LatLat leaves the taskbar for a notification area icon (tray.rs), app-wide
     pub(crate) file: String,          // named session (.grids) the layout was last loaded from / saved to
     pub(crate) favs: Vec<String>,      // favourite folders (parsing names), app-wide
     pub(crate) recent: Vec<String>,    // recently visited folders from every pane, newest first, app-wide
     pub(crate) ko: bool,               // Korean UI
     pub(crate) cols: Vec<String>,      // per pane: columns and sort of its view (cols_text)
     pub(crate) tints: Vec<u8>,         // per pane: colour label, 0 = none, 1..=6 = selection colour preset (this theme's)
-    pub(crate) order: Vec<u8>,         // slot i shows the pane slot order[i] held when the session was last saved / loaded; empty = as saved (grids.ini only)
+    pub(crate) order: Vec<u8>,         // slot i shows the pane slot order[i] held when the session was last saved / loaded; empty = as saved (latlat.ini only)
     pub(crate) tabs_on: bool,          // tab strips shown (View menu), app-wide; the tabs themselves are kept while off
     pub(crate) tabs: Vec<Vec<String>>, // per pane: its tabs' folders; the current one's entry is stale, paths[i] is the truth. <2 = no tabs
     pub(crate) tab: Vec<usize>,        // per pane: current tab
     pub(crate) rn_presets: Vec<String>, // batch rename presets (rename_rules::preset_text), app-wide
     pub(crate) ev_here: bool,          // Everything search: only under the active pane's folder (off = whole PC), app-wide
+    pub(crate) filter_everything: bool, // Filter mode: Everything (recursive) or Current (this folder only), app-wide
     pub(crate) ev_cols: Option<[f64; 3]>, // Everything search: column borders dragged, as parts of the row width
     pub(crate) ev_sort: u32,           // Everything search: its sort code (1 name ascending ... 14 newest first), app-wide
     pub(crate) updates: bool,          // look for a newer release now and then (off = no network at all), app-wide
@@ -57,12 +60,14 @@ impl Default for Session {
             heights: vec![2, 2],
             colr: even(2),
             rowr: vec![even(2); 2],
+            layout_tree: None,
             active: 0,
             paths: vec![String::new(); MAXP],
             views: vec![(0, 0); MAXP],
             accent: LIGHT.accents[1].1, // gray
             accent_dark: DARK.accents[1].1,
             accent_sys: false,
+            theme: 0,
             dark: false,
             follow: false,
             dblup: true,
@@ -85,6 +90,7 @@ impl Default for Session {
             tab: vec![0; MAXP],
             rn_presets: Vec::new(),
             ev_here: false,
+            filter_everything: true,
             ev_sort: 1,
             ev_cols: None,
             updates: true,
@@ -184,7 +190,7 @@ impl Session {
         accent_pick(hc, self.accent_sys.then(|| sys_accent(self.dark)).flatten(), self.accent_saved())
     }
 
-    // The theme's own selection colour, as in grids.ini (menu ticks, the colour picker's start).
+    // The theme's own selection colour, as in latlat.ini (menu ticks, the colour picker's start).
     pub(crate) fn accent_saved(&self) -> u32 {
         if self.dark {
             self.accent_dark
@@ -197,11 +203,41 @@ impl Session {
         self.heights.iter().sum()
     }
 
+    /// The saved freeform tree, or an equivalent tree converted from the legacy columns/rows.
+    /// The conversion is read-only: opening an old session does not rewrite its file until the next save.
+    pub(crate) fn effective_tree(&self) -> layout_tree::LayoutTree {
+        self.layout_tree
+            .as_ref()
+            .filter(|tree| tree.validate() && tree.pane_count() == self.panes())
+            .cloned()
+            .or_else(|| layout_tree::LayoutTree::from_grid(&self.heights, &self.colr, &self.rowr))
+            .unwrap_or_else(|| layout_tree::LayoutTree::single(0).expect("slot zero is valid"))
+    }
+
+    /// Stores a validated freeform tree and keeps legacy grid metadata as a safe fallback.
+    /// Pane slots remain dense and stable; existing paths, views, tabs and Explorer instances are untouched.
+    pub(crate) fn set_tree(&mut self, tree: layout_tree::LayoutTree) -> std::result::Result<(), layout_tree::TreeError> {
+        let count = tree.pane_count();
+        if !tree.validate() || count == 0 || count > MAXP {
+            return Err(layout_tree::TreeError::InvalidTree);
+        }
+        let columns = (count as f64).sqrt().ceil() as usize;
+        let base = count / columns;
+        let extra = count % columns;
+        self.heights = (0..columns).map(|i| base + usize::from(i < extra)).collect();
+        self.colr = even(columns);
+        self.rowr = self.heights.iter().map(|&n| even(n)).collect();
+        self.active = self.active.min(count - 1);
+        self.layout_tree = Some(tree);
+        Ok(())
+    }
+
     /// New layout with even splits.
     pub(crate) fn set_heights(&mut self, h: Vec<usize>) {
         self.colr = even(h.len());
         self.rowr = h.iter().map(|&n| even(n)).collect();
         self.heights = h;
+        self.layout_tree = None; // choosing a legacy grid preset replaces any freeform arrangement
         self.active = self.active.min(self.panes() - 1);
     }
 
@@ -209,6 +245,7 @@ impl Session {
         // tabs= came later: a file without it reads as off, as it always did (the new-install default is on)
         let mut s = Session { tabs_on: false, ..Session::default() };
         let mut rowr: Vec<Vec<f64>> = Vec::new();
+        let mut layout_tree: Option<layout_tree::LayoutTree> = None;
         // Notepad's "UTF-8 with BOM" (or PowerShell 5's -Encoding UTF8) would otherwise hide the first key (win=)
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         for line in text.lines() {
@@ -240,11 +277,15 @@ impl Session {
                 }
                 "colr" => s.colr = nums(v),
                 "rowr" => rowr = v.split('|').map(nums).collect(),
+                "layout_tree" => {
+                    layout_tree = v.strip_prefix("v1:").and_then(|encoded| layout_tree::LayoutTree::decode(encoded).ok());
+                }
                 "active" => s.active = v.parse().unwrap_or(0),
                 "accent" => s.accent = u32::from_str_radix(v.trim().trim_start_matches('#'), 16).unwrap_or(s.accent) & 0xFFFFFF,
                 "accent_dark" => s.accent_dark = u32::from_str_radix(v.trim().trim_start_matches('#'), 16).unwrap_or(s.accent_dark) & 0xFFFFFF,
                 "accent_sys" => s.accent_sys = v.trim() == "1",
                 "dark" => s.dark = v.trim() == "1",
+                "theme" => s.theme = v.trim().parse::<u8>().ok().filter(|&k| k <= 3).unwrap_or(0),
                 "follow_theme" => s.follow = v.trim() == "1",
                 "dblup" => s.dblup = v.trim() != "0",
                 "tree" => s.tree = v.trim() != "0",
@@ -256,6 +297,7 @@ impl Session {
                 "tray" => s.tray = v.trim() == "1",
                 "tabs" => s.tabs_on = v.trim() == "1",
                 "ev_here" => s.ev_here = v.trim() == "1",
+                "filter_mode" => s.filter_everything = !v.trim().eq_ignore_ascii_case("current") && v.trim() != "0",
                 "ev_sort" => s.ev_sort = ev_sort_ok(v.trim().parse().unwrap_or(1)),
                 "ev_cols" => s.ev_cols = ev_cols_parse(v),
                 "update_check" => s.updates = v.trim() != "0",
@@ -266,7 +308,7 @@ impl Session {
                 "session" => s.file = v.trim().to_string(),
                 "fav" if !v.trim().is_empty() => s.favs.push(v.trim().to_string()),
                 "rename_preset" if !v.trim().is_empty() => s.rn_presets.push(v.trim().to_string()),
-                // older Grids skip it (no p/v/c/t slot key); anything but a full permutation is ignored
+                // older LatLat skip it (no p/v/c/t slot key); anything but a full permutation is ignored
                 "order" => {
                     let o: Vec<u8> = nums(v);
                     let mut sorted = o.clone();
@@ -302,6 +344,7 @@ impl Session {
         // one group per column; an older single group applies to every column
         let group = |c: usize| if rowr.len() == s.heights.len() { rowr.get(c) } else { rowr.first() };
         s.rowr = s.heights.iter().enumerate().map(|(c, &n)| fix(group(c).cloned().unwrap_or_default(), n)).collect();
+        s.layout_tree = layout_tree.filter(|tree| tree.pane_count() == s.panes());
         if s.active >= s.panes() {
             s.active = 0;
         }
@@ -322,12 +365,19 @@ impl Session {
         let rowr = self.rowr.iter().map(|r| join(r)).collect::<Vec<_>>().join("|");
         o += &format!("side={}\n", self.side);
         if self.side_dpi != 0 {
-            o += &format!("side_dpi={}\n", self.side_dpi); // older Grids skip the key
+            o += &format!("side_dpi={}\n", self.side_dpi); // older LatLat skip the key
         }
         o += &format!("cols={}\n", join(&self.heights));
-        o += &format!("colr={}\nrowr={rowr}\nactive={}\n", join(&self.colr), self.active);
+        o += &format!("colr={}\nrowr={rowr}\n", join(&self.colr));
+        if let Some(tree) = self.layout_tree.as_ref().filter(|tree| tree.validate() && tree.pane_count() == self.panes()) {
+            o += &format!("layout_tree=v1:{}\n", tree.encode());
+        }
+        o += &format!("active={}\n", self.active);
         o += &format!("accent={:06X}\naccent_dark={:06X}\naccent_sys={}\n", self.accent, self.accent_dark, self.accent_sys as u8);
         o += &format!("dark={}\n", self.dark as u8);
+        if self.theme != 0 {
+            o += &format!("theme={}\n", self.theme);
+        }
         o += &format!("follow_theme={}\n", self.follow as u8);
         o += &format!("dblup={}\ntree={}\ntree_quick={}\n", self.dblup as u8, self.tree as u8, self.tree_quick as u8);
         o += &format!("hotkey={}\n", self.hotkey as u8);
@@ -337,6 +387,7 @@ impl Session {
         o += &format!("tray={}\n", self.tray as u8);
         o += &format!("tabs={}\n", self.tabs_on as u8);
         o += &format!("ev_here={}\nev_sort={}\nupdate_check={}\n", self.ev_here as u8, self.ev_sort, self.updates as u8);
+        o += &format!("filter_mode={}\n", if self.filter_everything { "everything" } else { "current" });
         if let Some(c) = self.ev_cols {
             o += &format!("ev_cols={:.4},{:.4},{:.4}\n", c[0], c[1], c[2]);
         }
@@ -396,7 +447,8 @@ impl Session {
 
     /// Takes grid + folders from a named session; window position and sidebar width stay as they are.
     pub(crate) fn take_layout(&mut self, o: &Session) {
-        (self.heights, self.colr, self.rowr) = (o.heights.clone(), o.colr.clone(), o.rowr.clone());
+        (self.heights, self.colr, self.rowr, self.layout_tree) =
+            (o.heights.clone(), o.colr.clone(), o.rowr.clone(), o.layout_tree.clone());
         (self.active, self.paths, self.views, self.cols) = (o.active, o.paths.clone(), o.views.clone(), o.cols.clone());
         self.tints = o.tints.clone();
         (self.tabs, self.tab) = (o.tabs.clone(), o.tab.clone());
@@ -428,6 +480,9 @@ impl Session {
             let k = k as usize;
             (self.paths[i], self.views[i], self.cols[i], self.tints[i]) = (old.paths[k].clone(), old.views[k], old.cols[k].clone(), old.tints[k]);
             (self.tabs[i], self.tab[i]) = (old.tabs[k].clone(), old.tab[k]);
+        }
+        if let Some(mut tree) = old.layout_tree {
+            self.layout_tree = tree.reorder_slots(order).ok().map(|()| tree);
         }
     }
 }
@@ -589,7 +644,7 @@ pub(crate) fn side_at(side: i32, from: i32, to: i32) -> i32 {
     v.clamp(i32::MIN as i64, i32::MAX as i64) as i32
 }
 
-/// The DPI grids.ini's tree width was saved at: its side_dpi=, else (an older ini) the DPI of the monitor its last
+/// The DPI latlat.ini's tree width was saved at: its side_dpi=, else (an older ini) the DPI of the monitor its last
 /// window position lies on (`win_dpi`), else not known.
 pub(crate) fn side_from(side_dpi: i32, win_dpi: Option<i32>) -> Option<i32> {
     let ok = |d: i32| (48..=960).contains(&d);
@@ -633,6 +688,7 @@ pub(crate) fn startup_base(cur: &Session, saved: Option<&str>) -> Session {
 pub(crate) fn layout_differs(cur: &Session, base: &Session) -> bool {
     let near = |x: &[f64], y: &[f64]| x.len() == y.len() && x.iter().zip(y).all(|(a, b)| (a - b).abs() < 0.005);
     cur.heights != base.heights
+        || cur.layout_tree != base.layout_tree
         || !near(&cur.colr, &base.colr)
         || cur.rowr.iter().zip(&base.rowr).any(|(a, b)| !near(a, b))
         || (0..cur.panes()).any(|i| base.views[i].0 != 0 && cur.views[i] != base.views[i])
@@ -825,7 +881,7 @@ pub(crate) fn same_dir(a: &str, b: &str) -> bool {
 
 pub(crate) fn is_session_file(p: &Path) -> bool {
     // .qdr: sessions saved before the rename
-    p.extension().is_some_and(|x| x.eq_ignore_ascii_case("grids") || x.eq_ignore_ascii_case("qdr"))
+    p.extension().is_some_and(|x| x.eq_ignore_ascii_case("latlat") || x.eq_ignore_ascii_case("grids") || x.eq_ignore_ascii_case("qdr"))
 }
 
 // A lone session-file argument means "load this session".
@@ -836,7 +892,7 @@ pub(crate) fn session_arg(args: &[String]) -> Option<&str> {
     }
 }
 
-// `grids.exe A B C` opens the paths in pane order, growing the grid if needed.
+// `latlat.exe A B C` opens the paths in pane order, growing the grid if needed.
 pub(crate) fn apply_args(s: &mut Session, args: Vec<String>) {
     if args.is_empty() {
         return;
@@ -853,7 +909,7 @@ pub(crate) fn apply_args(s: &mut Session, args: Vec<String>) {
 }
 
 // The first start's command line. A lone session file brings its layout and becomes the file Ctrl+S saves to,
-// as when a running Grids is handed one (load_session_file). One that can't be read changes nothing: false.
+// as when a running LatLat is handed one (load_session_file). One that can't be read changes nothing: false.
 pub(crate) fn startup_args(s: &mut Session, mut args: Vec<String>, read: impl Fn(&str) -> Option<String>) -> bool {
     let folders = take_folder_flag(&mut args); // a jump-list folder link: folders only, even one named like a session file
     if let Some(f) = session_arg(&args).filter(|_| !folders) {
@@ -874,13 +930,13 @@ pub(crate) fn theme_target(follow: bool, sys: Option<bool>, cur: bool) -> Option
 }
 
 pub(crate) fn ini_path() -> PathBuf {
-    std::env::current_exe().unwrap_or_default().with_file_name("grids.ini")
+    std::env::current_exe().unwrap_or_default().with_file_name("latlat.ini")
 }
 
-// grids.ini in `dir`, else qdir.ini (settings from before the rename), else None for defaults.
-// Only "not there" falls through: a locked or unreadable grids.ini is an error, so it is never replaced by defaults.
+// Prefer latlat.ini; if absent, read legacy grids.ini, then qdir.ini. The legacy file is never moved or deleted.
+// Only "not there" falls through: a locked or unreadable settings file is an error, never silently treated as defaults.
 pub(crate) fn load_ini(dir: &Path) -> std::io::Result<Option<String>> {
-    for name in ["grids.ini", "qdir.ini"] {
+    for name in ["latlat.ini", "grids.ini", "qdir.ini"] {
         match std::fs::read(dir.join(name)) {
             Ok(b) => return Ok(Some(String::from_utf8_lossy(&b).into_owned())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -891,8 +947,8 @@ pub(crate) fn load_ini(dir: &Path) -> std::io::Result<Option<String>> {
 }
 
 // Write next to `path` and swap it in, so a cut-off write never leaves half an ini; on failure the old file stays.
-// On failure it tells whether grids.ini.tmp itself could not be made (true: the folder takes no new file)
-// or a later step failed (false: writing it, or swapping it in while something holds grids.ini).
+// On failure it tells whether latlat.ini.tmp itself could not be made (true: the folder takes no new file)
+// or a later step failed (false: writing it, or swapping it in while something holds latlat.ini).
 pub(crate) fn write_ini(path: &Path, text: &str) -> std::result::Result<(), (bool, std::io::Error)> {
     use std::io::Write;
     let mut tmp = path.as_os_str().to_owned();
@@ -908,7 +964,7 @@ pub(crate) fn write_ini(path: &Path, text: &str) -> std::result::Result<(), (boo
     r.map_err(|e| (false, e))
 }
 
-// A named session (.grids) saved like grids.ini: written to "<name>.grids.tmp" and swapped in, so a full disk or a
+// A named session (.grids) saved like latlat.ini: written to "<name>.grids.tmp" and swapped in, so a full disk or a
 // drive that goes mid-write leaves the saved file as it was. Only when that folder takes no new file (nothing
 // written yet) is it written in place as before, so a file that may be changed in a folder that takes no new
 // ones still saves. On failure: true = the file that was there before is untouched (the swap way failed).
@@ -1078,7 +1134,7 @@ fn search_term(q: &str) -> Option<String> {
 
 // Title bar, taskbar and Alt+Tab follow the active pane's folder.
 pub(crate) fn window_title(disp: &str) -> String {
-    if disp.is_empty() { "Grids".into() } else { format!("{} - Grids", short_name(disp)) }
+    if disp.is_empty() { "LatLat".into() } else { format!("{} - LatLat", short_name(disp)) }
 }
 
 #[cfg(test)]
@@ -1171,12 +1227,14 @@ mod tests {
             heights: vec![1, 3, 2],
             colr: vec![0.25, 0.5, 0.25],
             rowr: vec![vec![1.0], vec![0.5, 0.25, 0.25], vec![0.75, 0.25]],
+            layout_tree: None,
             active: 4,
             paths: slots(String::new(), &[(0, r"C:\Users\홍길동\문서".into()), (1, r"D:\a=b".into()), (2, r"\\nas\share\사진".into()), (3, THIS_PC.into()), (4, r"E:\Work".into()), (5, r"C:\".into())]),
             views: slots((0, 0), &[(0, (4, 48)), (2, (1, 96))]),
             accent: 0x02AB34, // leading zeros pin the 6-digit {:06X} form in ini_format_pinned
             accent_dark: 0x004C8D,
             accent_sys: true,
+            theme: 3,
             dark: true,
             follow: true,
             dblup: false,
@@ -1187,7 +1245,7 @@ mod tests {
             bring_here: false,
             to_mouse: false,
             tray: true,
-            file: r"C:\Grids\sessions\일.grids".into(),
+            file: r"C:\LatLat\sessions\일.grids".into(),
             favs: strs(&[r"C:\Users\홍길동", r"\\nas\share"]),
             recent: strs(&[r"D:\a=b", r"C:\Temp"]),
             ko: true,
@@ -1199,6 +1257,7 @@ mod tests {
             tab: slots(0, &[(4, 1)]),
             rn_presets: strs(&[PRESET]),
             ev_here: true,
+            filter_everything: true,
             ev_cols: Some([0.25, 0.5, 0.75]),
             ev_sort: 13,
             updates: false,
@@ -1236,6 +1295,7 @@ mod tests {
             "accent_dark=004C8D",
             "accent_sys=1",
             "dark=1",
+            "theme=3",
             "follow_theme=1",
             "dblup=0",
             "tree=0",
@@ -1249,12 +1309,13 @@ mod tests {
             "ev_here=1",
             "ev_sort=13",
             "update_check=0",
+            "filter_mode=everything",
             "ev_cols=0.2500,0.5000,0.7500",
             "key_tips=0",
             "key_tips_seen=401234012",
             "ctrl_hints=0",
             "lang=ko",
-            r"session=C:\Grids\sessions\일.grids",
+            r"session=C:\LatLat\sessions\일.grids",
             "order=15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0",
             r"fav=C:\Users\홍길동",
             r"fav=\\nas\share",
@@ -1298,6 +1359,7 @@ mod tests {
             "ev_here=0",
             "ev_sort=1",
             "update_check=1",
+            "filter_mode=everything",
             "key_tips=1",
             "ctrl_hints=1",
             "lang=en",
@@ -1305,7 +1367,7 @@ mod tests {
         assert_eq!(Session::default().to_ini(), lines(&want));
     }
 
-    // One start as main.rs runs it: grids.ini read, the window made on the primary monitor (`made`), moved hidden to its
+    // One start as main.rs runs it: latlat.ini read, the window made on the primary monitor (`made`), moved hidden to its
     // saved monitor (`target`, WM_DPICHANGED when the DPI differs), then saved. `win_dpi`: the DPI under its old win=.
     fn start(ini: &str, win_dpi: Option<i32>, made: i32, target: i32) -> Session {
         let mut s = Session::parse(ini);
@@ -1401,8 +1463,8 @@ mod tests {
         assert!(s.ctrl_hints); // before ctrl_hints=: holding Ctrl shows the keycaps
         assert!(!s.tray); // before tray=: stays on the taskbar
         assert!(s.tree_quick); // before tree_quick=: Quick access shown atop the tree
-        assert!(s.bring_here); // before follow_desktop=: called, Grids comes to the desktop in use
-        assert!(s.to_mouse); // before follow_monitor=: Win+Alt+E brings Grids to the mouse's monitor
+        assert!(s.bring_here); // before follow_desktop=: called, LatLat comes to the desktop in use
+        assert!(s.to_mouse); // before follow_monitor=: Win+Alt+E brings LatLat to the mouse's monitor
     }
 
     #[test]
@@ -1528,12 +1590,14 @@ mod tests {
             heights: vec![4],
             colr: vec![1.0],
             rowr: vec![vec![0.25; 4]],
+            layout_tree: None,
             active: 2,
             paths: slots(String::new(), &[(0, r"F:\x0".into()), (1, r"F:\x1".into()), (2, r"F:\x2".into()), (3, r"F:\x3".into())]),
             views: slots((0, 0), &[(1, (3, 32))]),
             accent: 0x010203,
             accent_dark: 0x040506,
             accent_sys: false,
+            theme: 2,
             dark: false,
             follow: false,
             dblup: true,
@@ -1556,6 +1620,7 @@ mod tests {
             tab: slots(0, &[(0, 0)]),
             rn_presets: strs(&["p|1"]),
             ev_here: false,
+            filter_everything: false,
             ev_cols: Some([0.125, 0.25, 0.5]),
             ev_sort: 5,
             updates: true,
@@ -1614,7 +1679,7 @@ mod tests {
             ..ini.clone()
         };
 
-        // ① the session given becomes the save target; favourites, recent, window and theme stay grids.ini's
+        // ① the session given becomes the save target; favourites, recent, window and theme stay latlat.ini's
         let mut s = ini.clone();
         assert!(startup_args(&mut s, vec![work.clone()], read));
         assert_eq!(s, layout(&work));
@@ -1622,14 +1687,14 @@ mod tests {
         let base = startup_base(&s, read(&s.file).as_deref());
         assert!(!layout_differs(&s, &base) && !session_dirty(&s, Some(&base)));
 
-        // ⑥ the session grids.ini already points at: the same, panes back in their own slots
+        // ⑥ the session latlat.ini already points at: the same, panes back in their own slots
         let mut s = Session { file: work.clone(), ..ini.clone() };
         assert!(startup_args(&mut s, vec![work.clone()], read));
         assert_eq!(s, layout(&work));
         let base = startup_base(&s, read(&s.file).as_deref());
         assert!(!session_dirty(&s, Some(&base)));
 
-        // ③ unreadable (deleted, locked): grids.ini's state untouched, no session path as pane 1's folder
+        // ③ unreadable (deleted, locked): latlat.ini's state untouched, no session path as pane 1's folder
         let mut s = ini.clone();
         assert!(!startup_args(&mut s, strs(&[r"F:\s\gone.grids"]), read));
         assert_eq!(s, ini);
@@ -1648,7 +1713,7 @@ mod tests {
         let mut want = ini.clone();
         apply_args(&mut want, many);
         assert_eq!(s, want);
-        // no arguments: grids.ini as it is
+        // no arguments: latlat.ini as it is
         let mut s = ini.clone();
         assert!(startup_args(&mut s, Vec::new(), |_| unreachable!()));
         assert_eq!(s, ini);

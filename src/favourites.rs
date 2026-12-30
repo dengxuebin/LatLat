@@ -226,7 +226,7 @@ pub(crate) unsafe fn open_favs() {
         (a.fav_max_h, a.fav_above) = (max_h, up.then_some(y + g.h));
     });
     // hidden until a screen reader has its role and name, so the first thing it reads is the list
-    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("GridsFav"), w!(""), WS_POPUP, x, y, g.w, g.h, Some(main), None, None, None) else {
+    let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("LatLatFav"), w!(""), WS_POPUP, x, y, g.w, g.h, Some(main), None, None, None) else {
         return;
     };
     let square = DWMWCP_DONOTROUND;

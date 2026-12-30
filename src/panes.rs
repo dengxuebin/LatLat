@@ -12,19 +12,20 @@ pub(crate) unsafe fn child(parent: HWND, class: PCWSTR, text: PCWSTR, style: u32
 
 // A pane header's buttons, left to right: (id, name, tooltip), English and Korean. The Ctrl hints (keyboard.rs) take
 // their keys from these tooltips, so a keycap can't name another key than its tooltip does.
-pub(crate) const PANE_TIPS: [(i32, (&str, &str), (&str, &str)); 5] = [
+pub(crate) const PANE_TIPS: [(i32, (&str, &str), (&str, &str)); 6] = [
     (ID_BACK, ("Back", "뒤로"), ("Back  (Alt+←) · right-click: recent folders", "뒤로  (Alt+←) · 오른쪽 클릭: 최근 폴더")),
     (ID_FWD, ("Forward", "앞으로"), ("Forward  (Alt+→) · right-click: recent folders", "앞으로  (Alt+→) · 오른쪽 클릭: 최근 폴더")),
     (ID_UP, ("Parent folder", "상위 폴더"), ("Parent folder  (Alt+↑)", "상위 폴더  (Alt+↑)")),
+    (ID_REFRESH, ("Refresh", "새로 고침"), ("Refresh the current pane  (F5)", "현재 패널 새로 고침  (F5)")),
     (ID_OPEN_IN, ("Open in another pane", "다른 패널에서 열기"), ("Open in / copy or move to / swap with another pane  (Ctrl+M)", "다른 패널에서 열기 / 복사·이동 / 자리 바꾸기  (Ctrl+M)")),
     (ID_FAV, ("Favourite", "즐겨찾기"), ("Add to favourites (filled star: remove)  (Ctrl+Shift+B)", "즐겨찾기에 추가 (채워진 별: 빼기)  (Ctrl+Shift+B)")),
 ];
-pub(crate) const FILTER_TIP: (&str, &str) = ("Name filter (Ctrl+F) · icon or Alt+↓: file types", "이름 필터 (Ctrl+F) · 아이콘 또는 Alt+↓: 파일 종류");
+pub(crate) const FILTER_TIP: (&str, &str) = ("Filter (Ctrl+F) · Alt+↓: file types and Filter mode", "필터 (Ctrl+F) · Alt+↓: 파일 종류 및 필터 모드");
 
 pub(crate) unsafe fn create_pane(i: usize) -> Result<Pane> {
     let (main, font) = app(|a| (a.main, a.font));
     let style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN;
-    let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("GridsPane"), w!(""), style, 0, 0, 0, 0, Some(main), None, None, None)?;
+    let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("LatLatPane"), w!(""), style, 0, 0, 0, 0, Some(main), None, None, None)?;
     let (btn, plain) = (BS_OWNERDRAW as u32, WINDOW_EX_STYLE(0));
     for (id, name, tip) in PANE_TIPS {
         add_tip(child(h, w!("BUTTON"), PCWSTR(HSTRING::from(tr(name.0, name.1)).as_ptr()), btn, plain, id, font), tr(tip.0, tip.1));
@@ -47,17 +48,17 @@ pub(crate) unsafe fn create_pane(i: usize) -> Result<Pane> {
     let ev: IExplorerBrowserEvents = Events(slot.clone()).into();
     let cookie = eb.Advise(&ev)?;
     let helper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok(); // drag image over the bar
-    let dt: IDropTarget = PaneDrop { slot: slot.clone(), hwnd: h, ok: Cell::new(false), helper, relay: Relay::default(), lit: Cell::new(false) }.into();
-    _ = RegisterDragDrop(h, &dt);
+    let dt: IDropTarget = PaneDrop { slot: slot.clone(), hwnd: h, target_hwnd: h, ok: Cell::new(false), helper, relay: Relay::default(), lit: Cell::new(false) }.into();
+    _ = RegisterDragDrop(h, &dt); // pane header: open-folder drops
     let pending = Some(app(|a| a.s.cols[i].clone())); // the session's, for the first folder
-    Ok(Pane { hwnd: h, eb, cookie, disp: String::new(), pending, settle: None, recover: None, follow: None, unplugged: None, icon: -1, ticket: 0, slot, spin: None, loading: None, load_framed: false, hist: None, root: false, going: None, moving: None, wait_first: false })
+    Ok(Pane { hwnd: h, eb, drop_list: HWND::default(), cookie, disp: String::new(), pending, settle: None, recover: None, follow: None, unplugged: None, icon: -1, ticket: 0, slot, spin: None, loading: None, load_framed: false, hist: None, root: false, going: None, moving: None, wait_first: false })
 }
 
 // Screen readers otherwise just say "edit", with no word on which of up to 16 panes; redone when a pane changes slot.
 unsafe fn name_fields(h: HWND, i: usize) {
     let pane = format!("{} {}", tr("Pane", "패널"), i + 1);
     a11y_name(GetDlgItem(Some(h), ID_EDIT).unwrap_or_default(), Some(&format!("{pane} {}", tr("address", "주소"))));
-    a11y_name(GetDlgItem(Some(h), ID_FILTER).unwrap_or_default(), Some(&format!("{pane} {}", tr("name filter (Ctrl+F)", "이름 필터 (Ctrl+F)"))));
+    a11y_name(GetDlgItem(Some(h), ID_FILTER).unwrap_or_default(), Some(&format!("{pane} {}", tr("Search this folder with Everything (Ctrl+F)", "현재 폴더를 Everything으로 검색 (Ctrl+F)"))));
 }
 
 // The name a screen reader reads for a control (Dynamic Annotation); None takes it off before the window goes.
@@ -121,7 +122,7 @@ pub(crate) unsafe extern "system" fn filter_hint_proc(h: HWND, msg: u32, wp: WPA
         let font = SelectObject(dc, HGDIOBJ(SendMessageW(h, WM_GETFONT, None, None).0 as _));
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, cref(blend(pal().sub, pal().text, 0.2)));
-        let hint = if which == HINT_KEYS { tr("Find  Ctrl+F", "찾기  Ctrl+F") } else { tr("Filter names  Ctrl+F", "이름 필터  Ctrl+F") };
+        let hint = if which == HINT_KEYS { tr("Find  Ctrl+F", "찾기  Ctrl+F") } else { tr("Search this folder with Everything  Ctrl+F", "현재 폴더를 Everything으로 검색  Ctrl+F") };
         let mut hint: Vec<u16> = hint.encode_utf16().collect();
         DrawTextW(dc, &mut hint, &mut rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(dc, font);
@@ -151,6 +152,9 @@ pub(crate) unsafe fn destroy_pane(i: usize) {
         (p, queued)
     });
     if let Some(p) = p {
+        if !p.drop_list.0.is_null() {
+            _ = RevokeDragDrop(p.drop_list);
+        }
         _ = RevokeDragDrop(p.hwnd);
         _ = p.eb.Unadvise(p.cookie);
         _ = IUnknown_SetSite(&p.eb, None);
@@ -365,19 +369,27 @@ unsafe fn head_moves(h: HWND) -> Option<(Vec<(HWND, RECT)>, PaneGeo)> {
     };
     let ctl = |id: i32| GetDlgItem(Some(h), id).unwrap_or_default();
     let mut moves: Vec<(HWND, RECT)> = [ID_BACK, ID_FWD, ID_UP, ID_OPEN_IN].iter().zip(pg.btn).map(|(&id, r)| (ctl(id), r)).collect();
-    moves.push((ctl(ID_EDIT), inside(pg.addr, crumb_field(pg.addr, dpi).left - pg.addr.left, s(6)))); // where the crumbs start
+    moves.push((ctl(ID_REFRESH), pg.refresh));
+    let field = crumb_field(pg.addr, pg.refresh, dpi);
+    moves.push((ctl(ID_EDIT), inside(pg.addr, field.left - pg.addr.left, pg.addr.right - field.right))); // exactly where the crumbs go
     moves.push((ctl(ID_FILTER), inside(pg.filt, s(24), s(6))));
     moves.push((ctl(ID_FAV), pg.fav));
     Some((moves, pg))
 }
 
 pub(crate) unsafe fn layout_pane(h: HWND) {
-    let Some((eb, disp)) = app(|a| a.panes.iter().flatten().find(|p| p.hwnd == h).map(|p| (p.eb.clone(), p.disp.clone()))) else {
+    let Some((i, eb, disp)) = app(|a| a.panes.iter().enumerate().find_map(|(i, p)| {
+        p.as_ref().filter(|p| p.hwnd == h).map(|p| (i, p.eb.clone(), p.disp.clone()))
+    })) else {
         return;
     };
     let Some((moves, pg)) = head_moves(h) else { return };
     let ctl = |id: i32| GetDlgItem(Some(h), id).unwrap_or_default();
     move_all(&moves, Some((&eb, pg.view)));
+    ev_layout_pane(h, pg.view); // keep the embedded Everything result surface over the Explorer list
+    // The Shell list can be born at a zero-sized rectangle before the pane's first layout.
+    // Retry after ExplorerBrowser::SetRect gives it its real on-screen bounds.
+    register_view_drop(i);
     show_path_end(ctl(ID_EDIT), &disp);
     sync_addr(h);
     head_rehover(h); // resized, or the tab strip shown / hidden: the tabs and the filter icon moved
@@ -499,7 +511,8 @@ pub(crate) unsafe fn show_bars() {
         let d = a.drag.or(a.nudge)?;
         let g = geo(a);
         let r = gap_line(&g, d, 3 * a.dpi / 96);
-        let rects = if matches!(d, Hit::Row(..)) { [None, r] } else { [r, None] };
+        let horizontal = matches!(d, Hit::Row(..) | Hit::Tree(_, _, layout_tree::Axis::Horizontal));
+        let rects = if horizontal { [None, r] } else { [r, None] };
         Some((a.main, a.bars, rects))
     }) else {
         return;
@@ -531,31 +544,77 @@ pub(crate) unsafe fn end_drag() {
     redraw_all();
 }
 
-// Ctrl+Alt+arrow (tmux's resize-pane): the active pane's splitter moves 32 px that way, as if dragged; held, it keeps
-// going. As in a drag only the guide bar moves; the panes follow once the key is let go (end_nudge).
+// Ctrl+Alt+arrow (tmux's resize-pane): move the nearest adjoining divider 32 px; works for grids and split trees.
 pub(crate) unsafe fn nudge_split(dx: i32, dy: i32, repeat: bool) {
-    // Err: why not (only the 60 px minimum is PaneMin; zoomed, mid-drag or no border that way are NoBorder)
     let moved = app(|a| {
         if a.zoom.is_some() || a.drag.is_some() {
             return Err(Fail::NoBorder);
         }
-        let Some((d, sign)) = nudge_target(&a.s.heights, a.s.active, dx, dy) else { return Err(Fail::NoBorder) };
         let g = geo(a);
-        let (step, min) = (sign * 32 * a.dpi / 96, 60 * a.dpi / 96);
-        // the splitter's spot as the mouse hands it to drag_ratio: the gap's middle less half a gap = the cell's end
+        let (step, min, active) = (32 * a.dpi / 96, 60 * a.dpi / 96, a.s.active as u8);
+
+        if let Some(tree) = a.s.layout_tree.as_mut() {
+            let (axis, direction) = if dx != 0 {
+                (layout_tree::Axis::Vertical, dx.signum())
+            } else {
+                (layout_tree::Axis::Horizontal, dy.signum())
+            };
+            let Some((path, depth)) = tree.nudge_target(active, axis, direction) else {
+                return Err(Fail::NoBorder);
+            };
+            let Some(split) = g.tree_splits.iter().find(|s| s.path == path && s.depth == depth && s.axis == axis) else {
+                return Err(Fail::NoBorder);
+            };
+            let (start, length, cut, min_first, min_second) = match axis {
+                layout_tree::Axis::Vertical => (
+                    split.parent.left,
+                    split.parent.right - split.parent.left,
+                    split.divider.left,
+                    split.min_first,
+                    split.min_second,
+                ),
+                layout_tree::Axis::Horizontal => (
+                    split.parent.top,
+                    split.parent.bottom - split.parent.top,
+                    split.divider.top,
+                    split.min_first,
+                    split.min_second,
+                ),
+            };
+            let available = length - g.gap;
+            if available < min_first.saturating_add(min_second) {
+                return Err(Fail::PaneMin);
+            }
+            let old_first = cut - start;
+            let new_first = (old_first + direction * step).clamp(min_first, available - min_second);
+            if new_first == old_first {
+                return Err(Fail::PaneMin);
+            }
+            let ratio = ((new_first as i64 * 10_000 + available as i64 / 2) / available as i64)
+                .clamp(1, 9_999) as u16;
+            if tree.set_ratio_path(path, depth, ratio).is_err() {
+                return Err(Fail::NoBorder);
+            }
+            a.nudge = Some(Hit::Tree(path, depth, axis));
+            return Ok(());
+        }
+
+        let Some((d, sign)) = nudge_target(&a.s.heights, a.s.active, dx, dy) else {
+            return Err(Fail::NoBorder);
+        };
         let (r, k, end, start, len) = match d {
             Hit::Col(k) => (&mut a.s.colr, k, g.xs.get(k).map(|x| x.1), g.gx, g.w - g.pad - g.gx),
             Hit::Row(c, k) => {
                 let Some(r) = a.s.rowr.get_mut(c) else { return Err(Fail::NoBorder) };
                 (r, k, g.ys.get(c).and_then(|y| y.get(k)).map(|y| y.1), g.top, g.bot - g.top)
             }
-            Hit::Side => return Err(Fail::NoBorder),
+            Hit::Side | Hit::Tree(..) => return Err(Fail::NoBorder),
         };
         let Some(end) = end.filter(|_| k + 1 < r.len()) else { return Err(Fail::NoBorder) };
         let old = r[k];
-        drag_ratio(r, k, end + step, start, len, g.gap, min);
+        drag_ratio(r, k, end + sign * step, start, len, g.gap, min);
         if (r[k] - old).abs() < 1e-9 {
-            return Err(Fail::PaneMin); // already at the 60 px minimum
+            return Err(Fail::PaneMin);
         }
         a.nudge = Some(d);
         Ok(())
@@ -605,7 +664,7 @@ pub(crate) unsafe fn set_active(i: usize) {
 
 pub(crate) unsafe fn repaint_header(pane: HWND) {
     _ = InvalidateRect(Some(pane), None, false);
-    for id in [ID_BACK, ID_FWD, ID_UP, ID_OPEN_IN, ID_FAV, ID_EDIT, ID_FILTER] {
+    for id in [ID_BACK, ID_FWD, ID_UP, ID_REFRESH, ID_OPEN_IN, ID_FAV, ID_EDIT, ID_FILTER] {
         if let Ok(c) = GetDlgItem(Some(pane), id) {
             _ = InvalidateRect(Some(c), None, true);
         }
@@ -957,7 +1016,7 @@ pub(crate) fn shown_dark(saved: bool) -> bool {
     saved && !HC_ON.load(Ordering::Relaxed)
 }
 
-// Following Windows: switch if its setting differs from Grids' (the setting broadcast comes in bursts).
+// Following Windows: switch if its setting differs from LatLat' (the setting broadcast comes in bursts).
 // High contrast switching on or off, or another contrast theme, recolours too; turning it off brings the
 // saved theme back (and Windows light/dark, when followed).
 pub(crate) unsafe fn theme_sync() {
@@ -1104,13 +1163,15 @@ pub(crate) fn next_click(prev: Option<Click>, now: Click, bg: bool, ms: u32, cx:
 }
 
 // The list itself is background, and so may a row be: a row reports ROLE_SYSTEM_LISTITEM across all its columns,
-// yet without full-row select only the name is the item, so its date and size cells are empty space. confirm()
-// tells them apart after the click: a press on the name selects or opens it. Group headers, collapse buttons and
-// column headers are never background. The column header bar is a list too, a strip along the top: its gaps and
-// the dividers between columns (double-click: fit the width) report it, so a list counts only when it is most of
-// the window (`h` its height, `list_h` the window's).
+// yet without full-row select only the name is the item, so its date and size cells are empty space. Empty space
+// in some DirectUI builds is exposed as ROLE_SYSTEM_CLIENT rather than ROLE_SYSTEM_LIST. Group headers, collapse
+// buttons and column headers are never background. The column header bar is a list too, a strip along the top:
+// its gaps and dividers report it, so a list/client counts only when it is most of the window
+// (`h` its accessible height, `list_h` the list control's height).
+const ROLE_SYSTEM_CLIENT_ID: u32 = 0x0A; // MSAA ROLE_SYSTEM_CLIENT
+
 pub(crate) fn bg_role(role: u32, h: i32, list_h: i32) -> bool {
-    role == ROLE_SYSTEM_LISTITEM || role == ROLE_SYSTEM_LIST && h * 2 > list_h
+    role == ROLE_SYSTEM_LISTITEM || (role == ROLE_SYSTEM_LIST || role == ROLE_SYSTEM_CLIENT_ID) && h * 2 > list_h
 }
 
 // The generation is read before the probe and again after it: a navigation during the probe voids it.
@@ -1128,17 +1189,14 @@ pub(crate) fn confirm(cand: (usize, isize), query: impl FnOnce() -> (Option<isiz
 }
 
 // Same-thread window, so WM_GETOBJECT runs inline; call outside app().
-pub(crate) unsafe fn on_background(m: &MSG) -> bool {
-    if WindowFromPoint(m.pt) != m.hwnd {
-        return false;
-    }
+unsafe fn accessible_background(win: HWND, pt: POINT) -> bool {
     let mut acc: Option<IAccessible> = None;
     let mut child = VARIANT::default();
-    if AccessibleObjectFromPoint(m.pt, &mut acc, &mut child).is_err() {
+    if AccessibleObjectFromPoint(pt, &mut acc, &mut child).is_err() {
         return false;
     }
-    let mut win = RECT::default();
-    _ = GetWindowRect(m.hwnd, &mut win);
+    let mut rect = RECT::default();
+    _ = GetWindowRect(win, &mut rect);
     let bg = acc.and_then(|a| {
         let (mut l, mut t, mut w, mut h) = (0, 0, 0, 0);
         _ = a.accLocation(&mut l, &mut t, &mut w, &mut h, &child);
@@ -1146,12 +1204,228 @@ pub(crate) unsafe fn on_background(m: &MSG) -> bool {
     });
     let bg = bg.is_some_and(|(mut role, h)| {
         let r = &role.Anonymous.Anonymous;
-        let bg = r.vt == VT_I4 && bg_role(r.Anonymous.lVal as u32, h, win.bottom - win.top);
+        let bg = r.vt == VT_I4 && bg_role(r.Anonymous.lVal as u32, h, rect.bottom - rect.top);
         _ = VariantClear(&mut role);
         bg
     });
     _ = VariantClear(&mut child);
     bg
+}
+
+// A point in the view's blank list area (including the gaps between rows), not on an item.
+// PaneDrop uses this when OLE routes an otherwise unclaimed body drop to the pane host.
+pub(crate) unsafe fn background_at(view: HWND, pt: POINT) -> bool {
+    let hit = WindowFromPoint(pt);
+    view_list_from(view, hit).is_some_and(|list| accessible_background(list, pt))
+}
+
+// Explorer's DirectUI view can expose a row as a nested MSAA child object rather than the
+// direct hit-test result returned by AccessibleObjectFromPoint. Start at the list HWND and walk
+// IAccessible::accHitTest, following both child IDs and child IDispatch objects (the same strategy
+// used by MultiExplorer), so folder rows remain distinguishable from list background gaps.
+unsafe fn accessible_names_at_point(list: HWND, pt: POINT) -> Vec<String> {
+    let mut raw = std::ptr::null_mut();
+    if AccessibleObjectFromWindow(list, 0xFFFF_FFFC, &IAccessible::IID, &mut raw).is_err() || raw.is_null() {
+        return Vec::new();
+    }
+    let mut acc = IAccessible::from_raw(raw);
+    let mut names = Vec::new();
+    for _ in 0..4 {
+        let Ok(hit) = acc.accHitTest(pt.x, pt.y) else { break };
+        let r = &hit.Anonymous.Anonymous;
+        if r.vt == VT_I4 {
+            let child_id = r.Anonymous.lVal;
+            if child_id <= 0 {
+                break;
+            }
+            if let Ok(name) = acc.get_accName(&hit) {
+                let name = name.to_string();
+                if !name.trim().is_empty() {
+                    names.push(name);
+                }
+            }
+            if let Ok(dispatch) = acc.get_accChild(&hit) {
+                if let Ok(child) = dispatch.cast::<IAccessible>() {
+                    acc = child;
+                    continue;
+                }
+            }
+            break;
+        }
+        if r.vt == VT_DISPATCH {
+            let Ok(dispatch) = windows::Win32::System::Com::IDispatch::try_from(&hit) else { break };
+            let Ok(child) = dispatch.cast::<IAccessible>() else { break };
+            let self_id = VARIANT::from(0i32); // CHILDID_SELF
+            if let Ok(name) = child.get_accName(&self_id) {
+                let name = name.to_string();
+                if !name.trim().is_empty() {
+                    names.push(name);
+                }
+            }
+            if child == acc {
+                break;
+            }
+            acc = child;
+            continue;
+        }
+        break;
+    }
+    names.reverse();
+    names
+}
+
+thread_local! {
+    // IUIAutomation is apartment-bound; keep one instance on the UI/OLE thread for all drag events.
+    static DROP_UI_AUTOMATION: RefCell<Option<IUIAutomation>> = const { RefCell::new(None) };
+}
+
+// Query the real Windows UI Automation list-item rectangles first. Explorer's DirectUI
+// implementation exposes rows more consistently through UIA than through a point-only MSAA role
+// query; this mirrors the tested hit-test strategy used by MultiExplorer.
+unsafe fn automation_name_at_point(list: HWND, pt: POINT) -> Option<String> {
+    let automation = DROP_UI_AUTOMATION.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            *slot = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok();
+        }
+        slot.clone()
+    })?;
+    let root = automation.ElementFromHandle(list).ok()?;
+    let value = VARIANT::from(UIA_ListItemControlTypeId.0);
+    let condition = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &value).ok()?;
+    let items = root.FindAll(TreeScope_Children, &condition).ok()?;
+    let count = items.Length().ok()?;
+    for index in 0..count {
+        let item = items.GetElement(index).ok()?;
+        let rect = item.CurrentBoundingRectangle().ok()?;
+        if rect.left <= pt.x && pt.x < rect.right && rect.top <= pt.y && pt.y < rect.bottom {
+            let name = item.CurrentName().ok()?.to_string();
+            if !name.trim().is_empty() {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+// DirectUI's accessible Name may include a localized description, for example
+// "Folder-A, File folder". Match the leading Shell display name, as Explorer-based clients do.
+pub(crate) fn accessible_display_name_matches(accessible_name: &str, shell_name: &str) -> bool {
+    if accessible_name.eq_ignore_ascii_case(shell_name) {
+        return true;
+    }
+    accessible_name
+        .get(..shell_name.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(shell_name))
+        && accessible_name
+            .get(shell_name.len()..)
+            .is_some_and(|tail| tail.starts_with(','))
+}
+
+#[cfg(test)]
+mod drop_name_tests {
+    use super::accessible_display_name_matches;
+
+    #[test]
+    fn accessible_folder_labels_match_shell_display_names() {
+        assert!(accessible_display_name_matches("Folder-A", "Folder-A"));
+        assert!(accessible_display_name_matches("Folder-A, File folder", "Folder-A"));
+        assert!(accessible_display_name_matches("folder-a, 文件夹", "Folder-A"));
+        assert!(!accessible_display_name_matches("Folder-AB, File folder", "Folder-A"));
+        assert!(!accessible_display_name_matches("File folder, Folder-A", "Folder-A"));
+        assert!(!accessible_display_name_matches("Other folder", "Folder-A"));
+    }
+}
+
+// Resolve a UIA/MSAA display name against the actual Shell items in the current view.
+// Do not build a path from the accessibility label: Explorer can append localized text to it,
+// and virtualized views can expose a display name that is not the parsing name.
+unsafe fn shell_folder_path_by_accessible_name(i: usize, accessible_name: &str) -> Option<String> {
+    let fv = view_of::<IFolderView2>(i)?;
+    // Enumerate the same ordered Shell items as the visible view. IFolderView2::Items can return
+    // an empty or differently scoped array for Explorer's DirectUI view; ItemCount + GetItem is
+    // the API used by ExplorerBrowser clients to resolve a visible row back to its PIDL.
+    let count = fv.ItemCount(SVGIO_ALLVIEW).ok()?;
+    for index in 0..count {
+        let Ok(item) = fv.GetItem::<IShellItem>(index as i32) else { continue };
+        let Ok(attributes) = item.GetAttributes(SFGAO_FLAGS(SFGAO_FOLDER.0 | SFGAO_STREAM.0)) else {
+            continue;
+        };
+        if attributes.0 & SFGAO_FOLDER.0 == 0 || attributes.0 & SFGAO_STREAM.0 != 0 {
+            continue;
+        }
+        let Ok(display) = item.GetDisplayName(SIGDN_NORMALDISPLAY) else { continue };
+        if !accessible_display_name_matches(accessible_name, &pwstr(display)) {
+            continue;
+        }
+        let Ok(file_path) = item.GetDisplayName(SIGDN_FILESYSPATH) else { continue };
+        let path = pwstr(file_path);
+        if disk_folder(&path) && std::fs::metadata(&path).is_ok_and(|meta| meta.is_dir()) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+// A filesystem folder row under the pointer. UIA is primary; the list-root MSAA tree and
+// AccessibleObjectFromPoint are compatibility fallbacks. Resolve labels against the Shell view
+// itself so localized UIA names still map to the exact child PIDL/path.
+pub(crate) unsafe fn drop_folder_at(i: usize, view: HWND, pt: POINT, current_path: &str) -> Option<String> {
+    if !disk_folder(current_path) {
+        return None;
+    }
+    let hit = WindowFromPoint(pt);
+    let list = view_list_from(view, hit)?;
+    let mut names = Vec::new();
+
+    if let Some(name) = automation_name_at_point(list, pt) {
+        names.push(name);
+    }
+    names.extend(accessible_names_at_point(list, pt));
+
+    // Some Shell versions return the row directly from AccessibleObjectFromPoint but do not expose
+    // it from the list root's UIA/MSAA child tree. Keep this final fallback without depending on one
+    // exact role value.
+    if names.is_empty() {
+        let mut acc: Option<IAccessible> = None;
+        let mut child = VARIANT::default();
+        if AccessibleObjectFromPoint(pt, &mut acc, &mut child).is_ok() {
+            if let Some(a) = acc {
+                if let Ok(name) = a.get_accName(&child) {
+                    names.push(name.to_string());
+                }
+            }
+        }
+        _ = VariantClear(&mut child);
+    }
+
+    for name in names {
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if let Some(path) = shell_folder_path_by_accessible_name(i, name) {
+            return Some(path);
+        }
+
+        // Last resort for plain filesystem names on views that do not expose a usable Shell item array.
+        if name == "." || name == ".." || name.contains('\\') || name.contains('/') {
+            continue;
+        }
+        let candidate = Path::new(current_path).join(name);
+        if std::fs::metadata(&candidate).is_ok_and(|meta| meta.is_dir()) {
+            let path = candidate.to_string_lossy().into_owned();
+            if disk_folder(&path) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+// Same-thread window, so WM_GETOBJECT runs inline; call outside app().
+pub(crate) unsafe fn on_background(m: &MSG) -> bool {
+    WindowFromPoint(m.pt) == m.hwnd && accessible_background(m.hwnd, m.pt)
 }
 
 // A double-click on empty space in a list goes up a folder: (pane, generation, view window) when this press
@@ -1311,6 +1585,56 @@ pub(crate) unsafe fn swap_panes(i: usize, j: usize) {
     refresh_save_button();
     set_active(j); // the pane that was at i
     focus_view(j);
+}
+
+/// Split the active Explorer pane without rebuilding any existing pane or its hosted Explorer view.
+pub(crate) unsafe fn split_active(axis: layout_tree::Axis) {
+    let result = app(|a| {
+        if a.drag.is_some() || a.zoom.is_some() {
+            return Err(Fail::NoBorder);
+        }
+        let old_count = a.s.panes();
+        if old_count >= MAXP {
+            return Err(Fail::NoBorder);
+        }
+        let new_slot = old_count;
+        let mut tree = a.s.effective_tree();
+        tree.split_leaf(a.s.active as u8, new_slot as u8, axis, 5_000).map_err(|_| Fail::NoBorder)?;
+        let g = geo(a);
+        let min = 60 * a.dpi / 96;
+        if tree.pixel_layout(
+            (g.w - g.pad - g.gx).max(0),
+            (g.bot - g.top).max(0),
+            g.gap,
+            min,
+            min,
+        ).is_none() {
+            return Err(Fail::PaneMin);
+        }
+        a.s.set_tree(tree).map_err(|_| Fail::NoBorder)?;
+        a.s.active = new_slot;
+        a.zoom = None;
+        a.status_key.clear();
+        forget_sel(a);
+        a.dirty = session_dirty(&a.s, a.base.as_ref());
+        Ok(new_slot)
+    });
+    match result {
+        Ok(i) => {
+            // relayout -> sync_panes creates only the new slot; existing ExplorerBrowser HWNDs stay put.
+            relayout();
+            redraw_all();
+            let h = app(|a| a.panes.get(i).and_then(Option::as_ref).map(|p| p.hwnd)).unwrap_or_default();
+            if !h.0.is_null() {
+                app(|a| a.focus_req = h); // if its first navigation is still pending, focus it on arrival
+            }
+            focus_view(i);
+            request_tree_sync();
+            mark_drive();
+            refresh_save_button();
+        }
+        Err(why) => fail(why, ""),
+    }
 }
 
 // Like tmux's pane zoom: the active pane takes the whole grid until toggled back or another pane is picked.

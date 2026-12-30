@@ -1,9 +1,9 @@
 use crate::*;
 
 // ---------- minimize to the notification area ----------
-// View menu switch (s.tray, off by default). While its icon is really there (a.tray_on), a minimized Grids is
+// View menu switch (s.tray, off by default). While its icon is really there (a.tray_on), a minimized LatLat is
 // hidden: off the taskbar and Alt+Tab. Every way back (icon, Win+Alt+E, a second start, the jump list, "Open in
-// Grids") restores a minimized window, and SW_RESTORE shows a hidden one too. No icon, no hiding: an icon that
+// LatLat") restores a minimized window, and SW_RESTORE shows a hidden one too. No icon, no hiding: an icon that
 // could not be made (or was lost with Explorer) puts the window back on the taskbar.
 
 pub(crate) const WM_TRAY: u32 = WM_APP + 54; // the icon's callback (NOTIFYICON_VERSION_4: event in LOWORD(lParam))
@@ -52,7 +52,7 @@ pub(crate) fn tray_pick(id: u32, favs: usize) -> TrayPick {
     }
 }
 
-/// Once, when the main window is up: listen for Explorer restarting (also when Grids runs elevated).
+/// Once, when the main window is up: listen for Explorer restarting (also when LatLat runs elevated).
 pub(crate) unsafe fn tray_init(main: HWND) {
     let m = RegisterWindowMessageW(w!("TaskbarCreated"));
     TASKBAR_CREATED.store(m, Ordering::Relaxed);
@@ -77,7 +77,7 @@ pub(crate) unsafe fn tray_add(main: HWND) -> bool {
         Ok(h) => HICON(h.0),
         Err(_) => LoadIconW(hinst, PCWSTR(1 as _)).unwrap_or_default(),
     };
-    for (k, c) in "Grids".encode_utf16().enumerate() {
+    for (k, c) in "LatLat".encode_utf16().enumerate() {
         d.szTip[k] = c;
     }
     // one that is there after all (an earlier NIM_ADD that timed out, a taskbar DPI change) would fail NIM_ADD
@@ -163,13 +163,13 @@ pub(crate) unsafe fn taskbar_created(main: HWND) {
 }
 
 /// A Windows notification from the icon (a finished copy). NIF_INFO, plus NIF_SHOWTIP: with
-/// NOTIFYICON_VERSION_4 a modify without it can drop the icon's 'Grids' tip; the icon itself is left as it is.
+/// NOTIFYICON_VERSION_4 a modify without it can drop the icon's 'LatLat' tip; the icon itself is left as it is.
 /// Quiet time (a new user's first hour) and Focus / Do not disturb are left to Windows.
 pub(crate) unsafe fn tray_balloon(main: HWND, text: &str) -> bool {
     let mut d = nid(main);
     d.uFlags = NIF_INFO | NIF_SHOWTIP;
     d.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
-    for (k, c) in utf16_cut("Grids", d.szInfoTitle.len()).into_iter().enumerate() {
+    for (k, c) in utf16_cut("LatLat", d.szInfoTitle.len()).into_iter().enumerate() {
         d.szInfoTitle[k] = c;
     }
     for (k, c) in utf16_cut(text, d.szInfo.len()).into_iter().enumerate() {
@@ -180,9 +180,9 @@ pub(crate) unsafe fn tray_balloon(main: HWND, text: &str) -> bool {
 
 pub(crate) unsafe fn tray_msg(main: HWND, wp: WPARAM, lp: LPARAM) {
     match (lp.0 & 0xffff) as u32 {
-        // the notification itself was clicked: Grids, as from the icon
+        // the notification itself was clicked: LatLat, as from the icon
         NIN_SELECT | NIN_KEYSELECT | NIN_BALLOONUSERCLICK => bring_front(main),
-        // a save / colour / About box is up: no menu (Exit would close Grids under it), just that box
+        // a save / colour / About box is up: no menu (Exit would close LatLat under it), just that box
         WM_CONTEXTMENU if !IsWindowEnabled(main).as_bool() => bring_front(main),
         WM_CONTEXTMENU => {
             let (x, y) = xy(LPARAM(wp.0 as isize)); // the icon's anchor, signed: monitors left of / above the main one
@@ -195,7 +195,7 @@ pub(crate) unsafe fn tray_msg(main: HWND, wp: WPARAM, lp: LPARAM) {
 unsafe fn tray_menu(main: HWND, at: POINT) {
     let Ok(menu) = CreatePopupMenu() else { return };
     let item = |m: HMENU, id: u32, text: &str| AppendMenuW(m, MF_STRING, id as usize, &HSTRING::from(text));
-    _ = item(menu, TRAY_OPEN, tr("Open Grids", "Grids 열기"));
+    _ = item(menu, TRAY_OPEN, tr("Open LatLat", "LatLat 열기"));
     _ = SetMenuDefaultItem(menu, TRAY_OPEN, 0); // bold: what a click on the icon does
     let favs: Vec<String> = app(|a| a.s.favs.iter().take(TRAY_FAVS).cloned().collect());
     if !favs.is_empty() {
@@ -209,7 +209,7 @@ unsafe fn tray_menu(main: HWND, at: POINT) {
     _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
     _ = item(menu, TRAY_QUIT, tr("Exit", "끝내기"));
     // foreground first, or the menu stays open when the user clicks elsewhere; WM_NULL after, as documented.
-    // Grids shown on another virtual desktop comes here before that, or Windows would switch to it.
+    // LatLat shown on another virtual desktop comes here before that, or Windows would switch to it.
     come_here(main);
     _ = SetForegroundWindow(main);
     let pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, None, main, None).0;

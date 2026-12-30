@@ -34,7 +34,7 @@ pub(crate) unsafe fn gap_hover(h: HWND, d: Option<Hit>) {
     }
 }
 
-// Grids or one of its own windows (a popup, a dialog, the preview) is the foreground window.
+// LatLat or one of its own windows (a popup, a dialog, the preview) is the foreground window.
 pub(crate) unsafe fn app_in_front() -> bool {
     let fg = GetForegroundWindow();
     if fg.0.is_null() {
@@ -83,7 +83,7 @@ unsafe fn set_tick(h: HWND, ms: u32) {
 }
 
 // Shown again after the slow minimized ticks (WM_SIZE, WM_ACTIVATEAPP): back to every 0.3 seconds, and one tick right
-// away so the status line, the Everything button and (Grids in front) the save dot are current. Posted, so it runs after
+// away so the status line, the Everything button and (LatLat in front) the save dot are current. Posted, so it runs after
 // relayout, restore_focus and quiet_size (its late panes' go_near). A resize drag's WM_SIZEs find it fast already.
 unsafe fn tick_wake(h: HWND) {
     if app(|a| a.tick_ms == TICK_SLOW) {
@@ -122,7 +122,7 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 }
                 quiet_size(h, wp.0 as u32); // first shown after a minimized sign-in start
                 if wp.0 as u32 != SIZE_MINIMIZED {
-                    copy_done_back(); // restored while another Grids window had the front: no WM_ACTIVATEAPP
+                    copy_done_back(); // restored while another LatLat window had the front: no WM_ACTIVATEAPP
                     tick_wake(h); // back from minimized: the status tick fast again, one right away
                 }
                 // last: was_max, the minimized save and quiet_size above need this WM_SIZE as it was
@@ -134,7 +134,7 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
             WM_TIMER if wp.0 == TIMER_TRAY => tray_retry(h),
             WM_TIMER if wp.0 == TIMER_CTRL_HINT => ctrl_hint_tick(h),
             m if m != 0 && m == taskbar_msg() => taskbar_created(h),
-            // WA_ACTIVE (Alt+Tab, taskbar, a popup closing, a second grids.exe): focus back where it was.
+            // WA_ACTIVE (Alt+Tab, taskbar, a popup closing, a second latlat.exe): focus back where it was.
             // WA_CLICKACTIVE: as before, so the click lands on what was under it (crumbs stay crumbs); TIMER_FOCUS
             // looks again once that click is handled.
             WM_ACTIVATE => {
@@ -235,10 +235,10 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 _ = PostMessageW(Some(h), WM_DRIVES, WPARAM(0), LPARAM(0));
                 return LRESULT(1);
             }
-            // network drives and subst send no device message: look again whenever Grids comes to the front
+            // network drives and subst send no device message: look again whenever LatLat comes to the front
             WM_ACTIVATEAPP => {
                 // the active pane's header, border and tab edge go quiet while another app has the keyboard
-                // (Grids' own popups share this thread and send nothing here); repainted only on a change
+                // (LatLat' own popups share this thread and send nothing here); repainted only on a change
                 let away = wp.0 == 0;
                 let pane = app(|a| {
                     let was = std::mem::replace(&mut a.app_away, away);
@@ -313,7 +313,7 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
             WM_OPEN_ARGS => open_queued(true),
             // mid-drag or mid-resize, end_drag / WM_EXITSIZEMOVE pick it up instead
             WM_DRIVES => {
-                bin_count(); // also when Grids comes to the front (WM_ACTIVATEAPP posts this)
+                bin_count(); // also when LatLat comes to the front (WM_ACTIVATEAPP posts this)
                 // both looked at: a cloud folder can come or go with the drive letters unchanged
                 if !app(|a| a.drag.is_some() || a.sizing) && refresh_drives() | refresh_clouds() {
                     relayout();
@@ -364,8 +364,8 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                     return DefWindowProcW(h, msg, wp, lp);
                 };
                 let c = match d {
-                    Hit::Side | Hit::Col(_) => IDC_SIZEWE,
-                    Hit::Row(..) => IDC_SIZENS,
+                    Hit::Side | Hit::Col(_) | Hit::Tree(_, _, layout_tree::Axis::Vertical) => IDC_SIZEWE,
+                    Hit::Row(..) | Hit::Tree(_, _, layout_tree::Axis::Horizontal) => IDC_SIZENS,
                 };
                 SetCursor(LoadCursorW(None, c).ok());
                 return LRESULT(1);
@@ -393,6 +393,13 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                         Hit::Side => a.s.side = x - g.pad - g.gap / 2,
                         Hit::Col(k) => drag_ratio(&mut a.s.colr, k, x - g.gap / 2, g.gx, g.w - g.pad - g.gx, g.gap, min),
                         Hit::Row(c, k) => drag_ratio(&mut a.s.rowr[c], k, y - g.gap / 2, g.top, g.bot - g.top, g.gap, min),
+                        Hit::Tree(path, depth, _) => {
+                            if let Some(ratio) = tree_ratio_at(&g, d, x, y) {
+                                if let Some(tree) = a.s.layout_tree.as_mut() {
+                                    let _ = tree.set_ratio_path(path, depth, ratio);
+                                }
+                            }
+                        }
                     }
                     a.s.side = kept_side(a.s.tree, a.s.side, geo(a).side);
                     Some(())
@@ -413,6 +420,11 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                     Some(Hit::Side) => a.s.side = 240 * a.dpi / 96,
                     Some(Hit::Col(_)) => a.s.colr = even(a.s.heights.len()),
                     Some(Hit::Row(c, _)) => a.s.rowr[c] = even(a.s.heights[c]),
+                    Some(Hit::Tree(path, depth, _)) => {
+                        if let Some(tree) = a.s.layout_tree.as_mut() {
+                            let _ = tree.set_ratio_path(path, depth, 5_000);
+                        }
+                    }
                     None => {}
                 });
                 relayout();
@@ -494,6 +506,15 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 ID_DEFOPEN => toggle_default_open(h),
                 ID_AUTOSTART => toggle_autostart(),
                 ID_TRAY => toggle_tray(h),
+                id if (ID_THEME_CLASSIC..=ID_THEME_DRACULA).contains(&id) => {
+                    let theme = (id - ID_THEME_CLASSIC) as u8;
+                    app(|a| a.s.theme = theme);
+                    THEME_ID.store(theme as usize, Ordering::Relaxed);
+                    retheme();
+                    if HC_ON.load(Ordering::Relaxed) {
+                        set_note(hc_text().into());
+                    }
+                }
                 ID_LANG => set_language(!KO.load(Ordering::Relaxed)),
                 ID_HELP => open_help(),
                 ID_ABOUT => about(h),
@@ -507,12 +528,10 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 _ => {}
             },
             WM_INITMENUPOPUP => {
-                let (menu, dblup, tree, accent, hot, follow, jump, dark) =
-                    app(|a| (a.view_menu, a.s.dblup, a.s.tree, a.s.accent_saved(), a.hot_on, a.s.follow, a.s.dlgjump, a.s.dark));
+                let (menu, dblup, tree, accent, hot, dark) =
+                    app(|a| (a.view_menu, a.s.dblup, a.s.tree, a.s.accent_saved(), a.hot_on, a.s.dark));
                 let check = |id: usize, on: bool| CheckMenuItem(menu, id as u32, (MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED }).0);
                 check(ID_TREE, tree);
-                check(ID_TREE_QUICK, app(|a| a.s.tree_quick));
-                check(ID_FOLLOW, follow);
                 check(ID_HIDDEN, hidden());
                 check(ID_EXT, extensions());
                 check(ID_DBLUP, dblup);
@@ -520,25 +539,28 @@ pub(crate) extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 check(ID_HOTKEY, hot);
                 check(ID_BRING_HERE, app(|a| a.s.bring_here));
                 check(ID_TO_MOUSE, app(|a| a.s.to_mouse));
-                check(ID_AUTOSTART, autostart_on()); // the Run value and Task Manager's switch, not a setting
-                check(ID_TRAY, app(|a| a.tray_on)); // the icon really there, as Win+Alt+E above
-                check(ID_DLGJUMP, jump);
                 check(ID_CTXMENU, ctx_menu_on()); // read from the registry, not a setting
                 check(ID_DEFOPEN, default_open_on()); // the same
-                check(ID_UPDATES, app(|a| a.s.updates));
-                check(ID_KEY_TIPS, app(|a| a.s.key_tips));
-                check(ID_CTRL_HINTS, app(|a| a.s.ctrl_hints));
-                check(ID_LANG, KO.load(Ordering::Relaxed));
-                check(ID_STAR, starred());
-                // following Windows: only that item ticked (a preset of the same colour unticked too)
-                let sys = app(|a| a.s.accent_sys);
-                check(ID_ACCENT_SYS, sys);
-                for (k, (_, c)) in theme_pal(dark).accents.iter().enumerate() {
-                    check(ID_ACCENT + k, !sys && *c == accent);
-                }
                 let sub = HMENU(wp.0 as _);
                 let n = GetMenuItemCount(Some(sub));
+                let check_sub = |id: usize, on: bool| {
+                    CheckMenuItem(sub, id as u32, (MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED }).0)
+                };
+                if n == 7 && GetMenuItemID(sub, 0) == ID_TB_THEME as u32 {
+                    let (current, dark, follows) = app(|a| (a.s.theme as usize, a.s.dark, a.s.follow));
+                    check_sub(ID_TB_THEME as usize, dark);
+                    check_sub(ID_FOLLOW, follows);
+                    for (k, (id, _, _)) in VIEW_THEME_PRESETS.iter().enumerate() {
+                        check_sub(*id, current == k);
+                    }
+                }
                 if n > 0 && GetMenuItemID(sub, 0) == ID_ACCENT_SYS as u32 && GetMenuItemID(sub, n - 1) == ID_ACCENT_PICK as u32 {
+                    // Only the current accent is checked; Windows' accent is kept checked while it is followed.
+                    let sys = app(|a| a.s.accent_sys);
+                    check_sub(ID_ACCENT_SYS, sys);
+                    for (k, (_, c)) in theme_pal(dark).accents.iter().enumerate() {
+                        check_sub(ID_ACCENT + k, !sys && *c == accent);
+                    }
                     accent_chips(sub, dark);
                 }
             }
@@ -828,6 +850,16 @@ pub(crate) extern "system" fn pane_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
                         mouse_tip(TIP_UP);
                     }
                 }
+                (ID_REFRESH, _) => {
+                    if let Some(i) = pane_of(h) {
+                        set_active(i);
+                        resum_sizes();
+                        if let Some(sv) = view_of::<IShellView>(i) {
+                            _ = sv.Refresh();
+                        }
+                        spin_refresh(i);
+                    }
+                }
                 (ID_OPEN_IN, _) => {
                     if let Some(i) = pane_of(h) {
                         open_in_menu(h, i);
@@ -845,7 +877,17 @@ pub(crate) extern "system" fn pane_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
             WM_TIMER if wp.0 == TIMER_FILTER => {
                 _ = KillTimer(Some(h), TIMER_FILTER);
                 if let Some(i) = pane_of(h) {
-                    apply_filter(i);
+                    if app(|a| a.s.filter_everything) {
+                        let empty = pane_ctl(i, ID_FILTER).is_none_or(|edit| text_of(edit).trim().is_empty());
+                        if empty {
+                            ev_clear_inline(i);
+                        } else {
+                            open_ev_from_filter(i);
+                        }
+                    } else {
+                        ev_clear_inline(i);
+                        apply_filter(i);
+                    }
                 }
             }
             // right-click on ← / →: recent folders; anywhere else as before
@@ -888,7 +930,7 @@ pub(crate) extern "system" fn pane_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARA
     }
 }
 
-// ---------- Win+Alt+E: Grids to the front from any app ----------
+// ---------- Win+Alt+E: LatLat to the front from any app ----------
 
 pub(crate) const HOTKEY_ID: i32 = 1;
 
@@ -906,7 +948,7 @@ pub(crate) unsafe fn set_hotkey(main: HWND, on: bool) -> bool {
     }
 }
 
-// Front with the list ready for the keyboard; pressed while Grids is already in front: minimize.
+// Front with the list ready for the keyboard; pressed while LatLat is already in front: minimize.
 // A modal dialog owned by main (save, colour, About) has disabled it: bring that forward, never minimize.
 pub(crate) unsafe fn hotkey_pressed(main: HWND) {
     if IsWindowEnabled(main).as_bool() && GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) == main && !IsIconic(main).as_bool() {
@@ -1049,17 +1091,17 @@ unsafe fn move_shown(main: HWND, from: MonArea, to: MonArea) {
     settle_at(main, t);
 }
 
-// ---------- virtual desktops: called from another one, Grids comes to it ----------
-// Without this Windows switches to the desktop Grids is on, or only flashes its taskbar button. A process may
-// move only its own windows (MoveWindowToDesktop), so a second start asks the running Grids by follow_msg.
+// ---------- virtual desktops: called from another one, LatLat comes to it ----------
+// Without this Windows switches to the desktop LatLat is on, or only flashes its taskbar button. A process may
+// move only its own windows (MoveWindowToDesktop), so a second start asks the running LatLat by follow_msg.
 // Every failure leaves things as they were. COM may pump messages: never called inside app() (state.rs).
 
-// The message a second start sends first (main.rs); registered, so an older Grids just ignores it. 0 = failed.
+// The message a second start sends first (main.rs); registered, so an older LatLat just ignores it. 0 = failed.
 pub(crate) fn follow_msg() -> u32 {
     static MSG: AtomicU32 = AtomicU32::new(0);
     match MSG.load(Ordering::Relaxed) {
         0 => {
-            let m = unsafe { RegisterWindowMessageW(w!("Grids.FollowDesktop")) };
+            let m = unsafe { RegisterWindowMessageW(w!("LatLat.FollowDesktop")) };
             MSG.store(m, Ordering::Relaxed);
             m
         }
@@ -1076,7 +1118,7 @@ pub(crate) fn desk_target(on: bool, here: bool, found: Option<GUID>) -> Option<G
 }
 
 // A reference window's desktop is taken only if it is one of the real desktops Windows lists: a window shown
-// on all desktops may report a special id, and moving Grids there would pin Grids too. No list: not taken.
+// on all desktops may report a special id, and moving LatLat there would pin LatLat too. No list: not taken.
 pub(crate) fn desk_ok(id: GUID, known: &[GUID]) -> bool {
     id != GUID::zeroed() && known.contains(&id)
 }
@@ -1150,7 +1192,7 @@ unsafe fn current_desktop(vdm: &IVirtualDesktopManager) -> Option<GUID> {
     f.2
 }
 
-// w (a top-level window of Grids) moved to the desktop in use, when switched on and it is elsewhere.
+// w (a top-level window of LatLat) moved to the desktop in use, when switched on and it is elsewhere.
 pub(crate) unsafe fn follow_desktop(w: HWND) {
     let on = app(|a| a.s.bring_here);
     if !on {
@@ -1183,13 +1225,13 @@ pub(crate) unsafe fn open_help() {
 
 pub(crate) unsafe fn about(owner: HWND) {
     let text = format!(
-        "Grids {}\n{}\n\n{}\n{HOME}\n\n{}",
+        "LatLat {}\n{}\n\n{}\n{HOME}\n\n{}",
         env!("CARGO_PKG_VERSION"),
         tr("Fast multi-pane file manager for Windows", "Windows용 빠른 다중 패널 파일 관리자"),
         tr("MIT License · © 2026 efww", "MIT 라이선스 · © 2026 efww"),
         tr("Open the project page?", "프로젝트 페이지를 열까요?"),
     );
-    if MessageBoxW(Some(owner), &HSTRING::from(text), &HSTRING::from(tr("About Grids", "Grids 정보")), MB_YESNO | MB_ICONINFORMATION) == IDYES {
+    if MessageBoxW(Some(owner), &HSTRING::from(text), &HSTRING::from(tr("About LatLat", "LatLat 정보")), MB_YESNO | MB_ICONINFORMATION) == IDYES {
         ShellExecuteW(None, w!("open"), &HSTRING::from(HOME), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
     }
 }
@@ -1203,7 +1245,7 @@ pub(crate) fn toolbar_tips() -> [(i32, &'static str, &'static str); 7] {
         (ID_TB_VIEW, tr("View", "보기"), tr("View (Alt or F10): hidden files · extensions · colours · language · help", "보기 (Alt 또는 F10): 숨김 파일 · 확장명 · 선택 색 · 언어 · 도움말")),
         (ID_TB_FAV, tr("Favourites", "즐겨찾기"), tr("Favourite folders (Ctrl+B, then 1 … 9) · Ctrl+Shift+B: add / remove this folder", "즐겨찾기 폴더 (Ctrl+B, 1 … 9) · Ctrl+Shift+B: 지금 폴더 추가 / 빼기")),
         (ID_TB_THEME, tr("Theme", "테마"), theme_tip()),
-        (ID_TB_EV, tr("Search with Everything", "Everything으로 검색"), tr("Search with Everything (Ctrl+Shift+F)", "Everything으로 검색 (Ctrl+Shift+F)")),
+        (ID_TB_EV, tr("Search with Everything", "Everything으로 검색"), tr("Search the whole PC with Everything (Ctrl+Shift+F)", "Everything으로 PC 전체 검색 (Ctrl+Shift+F)")),
     ]
 }
 
@@ -1307,7 +1349,7 @@ pub(crate) unsafe fn toolbar_key(m: &MSG) -> Option<bool> {
     Some(true)
 }
 
-// Grids' main window losing the activation (WM_ACTIVATE): an Enter held over the switch presses nothing on its
+// LatLat' main window losing the activation (WM_ACTIVATE): an Enter held over the switch presses nothing on its
 // release, and the ring goes off when the keys had already left the toolbar (Ctrl+L, Ctrl+1, a drive's Enter).
 // Still on a button, it stays: restore_focus comes back to that button.
 pub(crate) unsafe fn toolbar_away() {
@@ -1490,7 +1532,7 @@ unsafe fn shell_menu(parse: &str, at: POINT, skip: &[&str], on_open: impl FnOnce
 // After the drive buttons, like the bin on Total Commander's and XYplorer's toolbars: a click opens the bin in the
 // active pane, a right-click gives Explorer's bin menu (Empty Recycle Bin, Properties). Its icon is the desktop's,
 // empty or full. Counted by a worker thread (SHQueryRecycleBinW may spin up a sleeping disk), one at a time; only
-// at startup, when Grids comes back to the front, on WM_DRIVES, after the bin's menu, and 500 ms after the shell
+// at startup, when LatLat comes back to the front, on WM_DRIVES, after the bin's menu, and 500 ms after the shell
 // says the bin changed. Never on a schedule.
 
 // System image list indexes of the empty and the full bin (i32::MIN: not asked yet, -1: failed).
@@ -1880,7 +1922,7 @@ unsafe fn cloud_icon(src: &str) -> i32 {
 }
 
 // Reads the registrations again and remakes the buttons when the list differs; true if it did (the caller lays
-// them out). Each time Grids comes to the front, so only the registry here; icons only for a new list.
+// them out). Each time LatLat comes to the front, so only the registry here; icons only for a new list.
 pub(crate) unsafe fn refresh_clouds() -> bool {
     let list = cloud_list(cloud_regs());
     let Some((main, hover, gone)) = app(|a| {
@@ -1965,7 +2007,7 @@ pub(crate) unsafe fn set_language(ko: bool) {
     // Explorer's menu item follows the new language; a failed rewrite is undone, so say it is gone
     if ctx_menu_on() && !set_ctx_menu(true) {
         _ = MessageBeep(MB_ICONWARNING);
-        let text = tr("Could not add \"Open in Grids\" to Explorer's menu", "탐색기 메뉴에 \"Grids에서 열기\"를 등록하지 못함");
+        let text = tr("Could not add \"Open in LatLat\" to Explorer's menu", "탐색기 메뉴에 \"LatLat에서 열기\"를 등록하지 못함");
         app(|a| a.note = Some((text.into(), Instant::now() + Duration::from_secs(3))));
     }
     for (id, _, hint) in toolbar_tips() {
@@ -1996,42 +2038,37 @@ pub(crate) unsafe fn set_language(ko: bool) {
     apply_theme();
 }
 
-// The view menu's plain items, in menu order: (command, English, Korean). VIEW_TOP comes before the
-// Selection colour submenu, VIEW_END after the language item. The README test (view_menu_names_in_readmes)
-// and the WM_COMMAND collision test read these, so a new item is checked against both READMEs.
-pub(crate) const VIEW_TOP: [(usize, &str, &str); 16] = [
+// The Alt / F10 menu contains only the entries explicitly kept in the compact View menu.
+// The two appearance switches live inside Colour theme, not at the root level.
+pub(crate) const VIEW_TOP: [(usize, &str, &str); 11] = [
     (ID_TREE, "Folder tree\tCtrl+Shift+E", "폴더 트리\tCtrl+Shift+E"),
-    (ID_TREE_QUICK, "Show Explorer Quick access in the folder tree", "폴더 트리에 탐색기 빠른 액세스 표시"),
     (ID_TABS, "Tabs in panes", "패널 탭"),
     (ID_HIDDEN, "Show hidden files\tCtrl+H", "숨김 파일 표시\tCtrl+H"),
-    (ID_GATHER, "Open folders from Explorer windows\tCtrl+Shift+O", "탐색기 창의 폴더 가져오기\tCtrl+Shift+O"),
     (ID_EXT, "Show file name extensions", "파일 확장명 표시"),
     (ID_DBLUP, "Double-click empty space: parent folder", "빈 곳 더블클릭: 위 폴더로"),
-    (ID_HOTKEY, "Bring Grids to front from anywhere\tWin+Alt+E", "어디서나 Grids 불러오기\tWin+Alt+E"),
-    (ID_BRING_HERE, "Bring Grids to the desktop I'm using", "Grids를 지금 쓰는 데스크톱으로 불러오기"),
-    (ID_TO_MOUSE, "Win+Alt+E brings Grids to the monitor with the mouse", "Win+Alt+E로 부르면 마우스가 있는 모니터로"),
-    (ID_AUTOSTART, "Start with Windows (minimized)", "Windows 시작 시 실행 (최소화)"),
-    (ID_TRAY, "Minimize to the notification area", "최소화하면 알림 영역으로"),
-    (ID_DLGJUMP, "Jump to Grids folders from file dialogs\tCtrl+Alt+G", "파일 대화 상자에서 Grids 폴더로 이동\tCtrl+Alt+G"),
-    (ID_CTXMENU, "Add \"Open in Grids\" to Explorer's right-click menu", "탐색기 오른쪽 클릭 메뉴에 \"Grids에서 열기\" 추가"),
-    (ID_DEFOPEN, "Open folders in Grids instead of Explorer", "폴더를 탐색기 대신 Grids로 열기"),
+    (ID_HOTKEY, "Bring LatLat to front from anywhere\tWin+Alt+E", "어디서나 LatLat 불러오기\tWin+Alt+E"),
+    (ID_BRING_HERE, "Bring LatLat to the desktop I'm using", "LatLat를 지금 쓰는 데스크톱으로 불러오기"),
+    (ID_TO_MOUSE, "Win+Alt+E brings LatLat to the monitor with the mouse", "Win+Alt+E로 부르면 마우스가 있는 모니터로"),
+    (ID_CTXMENU, "Add \"Open in LatLat\" to Explorer's right-click menu", "탐색기 오른쪽 클릭 메뉴에 \"LatLat에서 열기\" 추가"),
+    (ID_DEFOPEN, "Open folders in LatLat instead of Explorer", "폴더를 탐색기 대신 LatLat로 열기"),
+    (ID_THEME_MENU, "Colour theme", "색상 테마"),
+];
+pub(crate) const VIEW_BUTTONS: [(usize, &str, &str); 1] = [
+    (ID_TB_LAYOUT as usize, "Change layout…", "레이아웃 바꾸기…"),
+];
+pub(crate) const VIEW_THEME_SETTINGS: [(usize, &str, &str); 2] = [
+    (ID_TB_THEME as usize, "Light / dark theme", "라이트/다크 테마"),
     (ID_FOLLOW, "Follow Windows light/dark", "Windows 라이트·다크 따르기"),
 ];
-// Toolbar buttons also on the view menu, so the keyboard (Alt / F10) reaches them: the buttons' own commands.
-// Change layout comes first, the theme just above Follow Windows light/dark.
-pub(crate) const VIEW_BUTTONS: [(usize, &str, &str); 2] = [
-    (ID_TB_LAYOUT as usize, "Change layout…", "레이아웃 바꾸기…"),
-    (ID_TB_THEME as usize, "Light / dark theme", "라이트/다크 테마"),
+pub(crate) const VIEW_THEME_PRESETS: [(usize, &str, &str); 4] = [
+    (ID_THEME_CLASSIC, "Classic", "기본"),
+    (ID_THEME_ONE, "One Dark / One Light", "One Dark / One Light"),
+    (ID_THEME_NORD, "Nord", "Nord"),
+    (ID_THEME_DRACULA, "Dracula", "Dracula"),
 ];
-pub(crate) const VIEW_END: [(usize, &str, &str); 8] = [
-    (ID_TOUR, "Getting started tour", "처음 사용 안내"),
-    (ID_KEY_TIPS, "Show shortcut tips on the status line", "상태줄에 단축키 팁 표시"),
-    (ID_CTRL_HINTS, "Hold Ctrl to show shortcut hints", "Ctrl을 길게 눌러 단축키 보기"),
+pub(crate) const VIEW_END: [(usize, &str, &str); 2] = [
     (ID_KEYS, "Keyboard shortcuts\tCtrl+/", "단축키\tCtrl+/"),
-    (ID_HELP, "Help (online)\tF1", "도움말 (온라인)\tF1"),
-    (ID_UPDATES, "Check for updates", "업데이트 확인"),
-    (ID_ABOUT, "About Grids", "Grids 정보"),
-    (ID_STAR, "★ Star Grids on GitHub", "★ GitHub에 별 주기"),
+    (ID_ABOUT, "About LatLat", "LatLat 정보"),
 ];
 
 // The selection colour submenu opening: each preset's chip in the theme's shade (the colours its ticks compare),
@@ -2057,14 +2094,23 @@ unsafe fn accent_chips(sub: HMENU, dark: bool) {
 pub(crate) unsafe fn make_menus() -> Result<HMENU> {
     let view = CreatePopupMenu()?;
     let item = |menu: HMENU, flags: MENU_ITEM_FLAGS, id: usize, text: &str| AppendMenuW(menu, flags, id, &HSTRING::from(text));
-    let [layout, theme] = VIEW_BUTTONS;
+    let [layout] = VIEW_BUTTONS;
     item(view, MF_STRING, layout.0, tr(layout.1, layout.2))?;
     AppendMenuW(view, MF_SEPARATOR, 0, PCWSTR::null())?;
+    let themes = CreatePopupMenu()?;
+    for (id, en, ko) in VIEW_THEME_SETTINGS {
+        item(themes, MF_STRING, id, tr(en, ko))?;
+    }
+    AppendMenuW(themes, MF_SEPARATOR, 0, PCWSTR::null())?;
+    for (id, en, ko) in VIEW_THEME_PRESETS {
+        item(themes, MF_STRING, id, tr(en, ko))?;
+    }
     for (id, en, ko) in VIEW_TOP {
-        if id == ID_FOLLOW {
-            item(view, MF_STRING, theme.0, tr(theme.1, theme.2))?;
+        if id == ID_THEME_MENU {
+            AppendMenuW(view, MF_POPUP, themes.0 as usize, &HSTRING::from(tr(en, ko)))?;
+        } else {
+            item(view, MF_STRING, id, tr(en, ko))?;
         }
-        item(view, MF_STRING, id, tr(en, ko))?;
     }
     let colors = CreatePopupMenu()?;
     item(colors, MF_STRING, ID_ACCENT_SYS, tr("Windows accent colour", "Windows 강조 색"))?;
@@ -2076,8 +2122,6 @@ pub(crate) unsafe fn make_menus() -> Result<HMENU> {
     item(colors, MF_STRING, ID_ACCENT_PICK, tr("Custom...", "직접 선택..."))?;
     item(view, MF_POPUP, colors.0 as usize, tr("Selection colour", "선택 색"))?;
     AppendMenuW(view, MF_SEPARATOR, 0, PCWSTR::null())?;
-    item(view, MF_STRING, ID_LANG, "한국어 (Korean)")?;
-    AppendMenuW(view, MF_SEPARATOR, 0, PCWSTR::null())?;
     for (id, en, ko) in VIEW_END {
         item(view, MF_STRING, id, tr(en, ko))?;
     }
@@ -2087,7 +2131,7 @@ pub(crate) unsafe fn make_menus() -> Result<HMENU> {
 
 // Alt let go alone, or F10: the view menu under its button with its first item lit, so ↑/↓ and Enter pick at
 // once and a screen reader reads that item. Not mid splitter drag, resize or Ctrl+Alt+arrow, nor while a mouse
-// button is down or another window of Grids is in front.
+// button is down or another window of LatLat is in front.
 pub(crate) unsafe fn view_menu_key() {
     let (main, busy) = app(|a| (a.main, a.drag.is_some() || a.nudge.is_some() || a.sizing));
     let pressed = |k: VIRTUAL_KEY| GetAsyncKeyState(k.0 as i32) < 0;

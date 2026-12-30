@@ -425,10 +425,13 @@ pub(crate) fn on_addr_icon(addr: RECT, dpi: i32, x: i32, y: i32) -> bool {
 }
 
 // Where crumbs go in the address pill: the edit's horizontal span, a little inside the pill vertically.
-pub(crate) fn crumb_field(addr: RECT, dpi: i32) -> RECT {
+pub(crate) fn crumb_field(addr: RECT, refresh: RECT, dpi: i32) -> RECT {
     let s = |v: i32| v * dpi / 96;
     let left = addr.left + if addr_icon(addr, dpi).is_some() { s(26) } else { s(8) };
-    RECT { left, top: addr.top + s(3), right: (addr.right - s(6)).max(left), bottom: addr.bottom - s(3) }
+    // Refresh is overlaid on the pill's trailing edge; keep both idle crumbs and the focused edit clear of it.
+    let refresh_inside = refresh.right > refresh.left && refresh.left >= addr.left && refresh.right <= addr.right;
+    let right_pad = if refresh_inside { s(28) } else { s(6) };
+    RECT { left, top: addr.top + s(3), right: (addr.right - right_pad).max(left), bottom: addr.bottom - s(3) }
 }
 
 // Pane i's crumbs laid out in `field`: (rect, label, target). Painting and mouse hits both go through here.
@@ -494,12 +497,13 @@ pub(crate) unsafe fn crumb_at(h: HWND, i: usize, x: i32, y: i32) -> Option<Optio
     }
     let (dpi, font) = app(|a| (a.dpi, a.font));
     let inr = |r: &RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-    let addr = addr_rect(h, dpi);
+    let pg = pane_geo_of(h, dpi);
+    let addr = pg.addr;
     if !inr(&addr) {
         return None;
     }
     let dc = GetDC(Some(h));
-    let items = crumb_layout(dc, font, i, crumb_field(addr, dpi));
+    let items = crumb_layout(dc, font, i, crumb_field(addr, pg.refresh, dpi));
     ReleaseDC(Some(h), dc);
     Some(items.into_iter().enumerate().find(|(_, (r, ..))| inr(r)).map(|(k, (r, _, c))| (k, r, c)))
 }
@@ -687,7 +691,7 @@ pub(crate) unsafe fn kids_cancel() {
 }
 
 // WM_KIDS: the list is in. Shown only if it is still this request's, the pane still shows the same folder,
-// nothing is being resized, Grids is in front, and the '›' is still laid out (placed where it is now).
+// nothing is being resized, LatLat is in front, and the '›' is still laid out (placed where it is now).
 pub(crate) unsafe fn kids_show(h: HWND, id: usize) {
     if !app(|a| a.kids.as_ref().is_some_and(|k| k.owns(id, h))) {
         return;
@@ -695,7 +699,8 @@ pub(crate) unsafe fn kids_show(h: HWND, id: usize) {
     let Some(list) = kids_job().take(id) else { return };
     let Some(k) = app(|a| a.kids.take()) else { return };
     let (dpi, font, main) = app(|a| (a.dpi, a.font, a.main));
-    let addr = addr_rect(h, dpi);
+    let pg = pane_geo_of(h, dpi);
+    let addr = pg.addr;
     _ = InvalidateRect(Some(h), Some(&addr), false); // the waiting mark goes either way
     let same = app(|a| a.panes[k.i].as_ref().is_some_and(|p| p.hwnd == h) && a.s.paths[k.i] == k.path && !a.sizing);
     // Alt+PgDn / Alt+PgUp: no menu, so no '›' needed (it may have folded into '…'), nor the address bar shut
@@ -709,7 +714,7 @@ pub(crate) unsafe fn kids_show(h: HWND, id: usize) {
         return;
     }
     let dc = GetDC(Some(h));
-    let items = crumb_layout(dc, font, k.i, crumb_field(addr, dpi));
+    let items = crumb_layout(dc, font, k.i, crumb_field(addr, pg.refresh, dpi));
     ReleaseDC(Some(h), dc);
     let Some(r) = kids_anchor(&items, &k.dir) else { return };
     let kid = |name: &str| format!("{}\\{name}", k.dir.trim_end_matches('\\'));
@@ -966,7 +971,7 @@ pub(crate) unsafe fn paint_pane(h: HWND) {
         // idle address bar: C: › Users › Public, parents dimmed, the crumb under the mouse shaded,
         // a '›' whose subfolder list is on its way tinted and showing '…'
         if let Some(i) = i.filter(|_| crumbs_on && pg.addr.right > pg.addr.left) {
-            for (k, (r, label, c)) in crumb_layout(dc, font, i, crumb_field(pg.addr, dpi)).into_iter().enumerate() {
+            for (k, (r, label, c)) in crumb_layout(dc, font, i, crumb_field(pg.addr, pg.refresh, dpi)).into_iter().enumerate() {
                 let wait = matches!(&c, Crumb::Kids(d, _) if waiting.as_ref() == Some(d));
                 if wait {
                     fill(dc, r, blend(pal().pill, accent, 0.25));

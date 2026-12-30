@@ -1,9 +1,14 @@
-# Grids Nightly AI: every candidate change is pushed to ai-try/<n>, cross-built on Linux,
+# LatLat Nightly AI: every candidate change is pushed to ai-try/<n>, cross-built on Linux,
 # then launched on a real Windows runner. The loop only lands changes whose run passes.
 name: nightly-check
+concurrency:
+  group: latlat-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 on:
   push:
-    branches: ['ai-try/**']
+    branches: ['main', 'ai-try/**', 'latlat/**']
+  pull_request:
+    branches: ['main']
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,21 +25,81 @@ jobs:
             target
           key: gnu-${{ hashFiles('Cargo.lock') }}
       - run: cargo build --release --target x86_64-pc-windows-gnu
+      - name: Install UPX 5.3.1 (pinned official release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 \
+            https://github.com/upx/upx/releases/download/v5.3.1/upx-5.3.1-amd64_linux.tar.xz \
+            -o /tmp/upx.tar.xz
+          echo "a559745c9de96101f77cab4a71c396556181b748fcade73e51cc5a6268dcecad  /tmp/upx.tar.xz" | sha256sum -c -
+          tar -xf /tmp/upx.tar.xz -C /tmp
+          sudo install -m 755 /tmp/upx-5.3.1-amd64_linux/upx /usr/local/bin/upx
+          upx --version
+      - name: Pack the Windows EXE and verify the real file size
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe="target/x86_64-pc-windows-gnu/release/LatLat.exe"
+          before=$(stat -c '%s' "$exe")
+          upx --best --lzma "$exe"
+          upx -t "$exe"
+          after=$(stat -c '%s' "$exe")
+          echo "Unpacked EXE: $before bytes"
+          echo "Packed EXE:   $after bytes"
+          printf '%s\n' "### Packed LatLat.exe" "- Before: ${before} bytes" "- After: ${after} bytes ($((after / 1048576)) MiB)" >> "$GITHUB_STEP_SUMMARY"
+          test "$after" -lt 7340032
       - uses: actions/upload-artifact@v4
         with:
-          name: grids-exe
-          path: target/x86_64-pc-windows-gnu/release/grids.exe
+          name: latlat-exe
+          path: target/x86_64-pc-windows-gnu/release/LatLat.exe
           retention-days: 3
       # the test exe cargo just built (not an older one left in the cached deps folder)
       - name: Build unit tests
         shell: bash
         run: |
-          exe=$(cargo test --no-run --target x86_64-pc-windows-gnu --message-format=json | jq -r 'select(.profile.test == true) | .executable // empty' | head -n1)
-          cp "$exe" grids-test.exe
+          set -euo pipefail
+          if ! cargo test --no-run --target x86_64-pc-windows-gnu --message-format=json > test-build.jsonl; then
+            jq -r 'select(.reason == "compiler-message") | .message.rendered // empty' test-build.jsonl
+            exit 1
+          fi
+          exe=$(jq -r 'select(.reason == "compiler-artifact" and .profile.test == true) | .executable // empty' test-build.jsonl | head -n1)
+          test -n "$exe"
+          cp "$exe" latlat-test.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: grids-test
-          path: grids-test.exe
+          name: latlat-test
+          path: latlat-test.exe
+          retention-days: 3
+      - name: Create one-click GitHub release bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p publish/LatLat
+          git archive HEAD | tar -x -C publish/LatLat
+          cp target/x86_64-pc-windows-gnu/release/LatLat.exe publish/LatLat/LatLat.exe
+          cat > publish/LatLat/发布说明.txt <<'EOF'
+          LatLat GitHub 一键发布包
+
+          本包包含：
+          - LatLat.exe：本次 CI 构建并通过 UPX 自检的 Windows x64 程序
+          - 完整源码与 GitHub Actions 工作流
+          - 发布到 GitHub 的一键脚本：发布到GitHub正式版.cmd
+
+          使用方法：
+          1. 解压整个 ZIP。
+          2. 确认 Windows 已安装 Git for Windows，并且当前 Git 凭据有权写入 dengxuebin/LatLat。
+          3. 双击“发布到GitHub正式版.cmd”。
+          4. 脚本会基于已验证的 latlat/identity-migration 分支创建 v0.1.0 标签并推送。
+          5. GitHub Actions 会自动构建正式发布 ZIP 和 SHA256 校验文件，再创建 GitHub Release。
+
+          注意：脚本不会保存或要求输入 GitHub 密码；Git 的凭据管理器会处理登录。
+          EOF
+          (cd publish && zip -qr ../LatLat_GitHub_Publish.zip LatLat)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: latlat-github-publish-bundle
+          path: LatLat_GitHub_Publish.zip
           retention-days: 3
   unit:
     needs: build
@@ -42,25 +107,50 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: grids-test
+          name: latlat-test
       - name: Unit tests
         shell: pwsh
-        run: '& .\grids-test.exe; if ($LASTEXITCODE) { exit 1 }'
+        run: '& .\latlat-test.exe; if ($LASTEXITCODE) { exit 1 }'
   smoke:
     needs: build
     runs-on: windows-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: grids-exe
-      - name: Launch with two folders and check it stays up with a window
+          name: latlat-exe
+      - name: Launch and verify Space opens Quick Look
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath .\grids.exe -ArgumentList 'C:\Windows','C:\Users' -PassThru
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class LatLatKeys {
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="FindWindowW")]
+            public static extern IntPtr FindWindow(string className, string windowName);
+          }
+          "@
+          $p = Start-Process -FilePath .\LatLat.exe -ArgumentList 'C:\Windows','C:\Users' -PassThru
           Start-Sleep -Seconds 12
           $p.Refresh()
-          if ($p.HasExited) { throw "grids.exe exited early (code $($p.ExitCode))" }
-          if ($p.MainWindowHandle -eq 0) { throw "grids.exe has no main window" }
+          if ($p.HasExited) { throw "LatLat.exe exited early (code $($p.ExitCode))" }
+          if ($p.MainWindowHandle -eq 0) { throw "LatLat.exe has no main window" }
+          [void][LatLatKeys]::SetForegroundWindow($p.MainWindowHandle)
+          Start-Sleep -Milliseconds 500
+          # Give the Explorer file list a focused item, then invoke the real Space key.
+          [LatLatKeys]::keybd_event(0x28, 0, 0, [UIntPtr]::Zero)
+          [LatLatKeys]::keybd_event(0x28, 0, 2, [UIntPtr]::Zero)
+          Start-Sleep -Milliseconds 300
+          [LatLatKeys]::keybd_event(0x20, 0, 0, [UIntPtr]::Zero)
+          [LatLatKeys]::keybd_event(0x20, 0, 2, [UIntPtr]::Zero)
+          $peek = [IntPtr]::Zero
+          for ($i = 0; $i -lt 30 -and $peek -eq [IntPtr]::Zero; $i++) {
+            Start-Sleep -Milliseconds 200
+            $peek = [LatLatKeys]::FindWindow("LatLatPeek", $null)
+          }
+          if ($peek -eq [IntPtr]::Zero) { throw "Space did not open the LatLat Quick Look window" }
+          "PASS: Space opened Quick Look (HWND $peek)"
           "alive: pid $($p.Id), title '$($p.MainWindowTitle)', ws $([math]::Round($p.WorkingSet64/1MB)) MB"
       - name: Screenshot
         continue-on-error: true
@@ -74,7 +164,7 @@ jobs:
       - name: Close
         if: always()
         shell: pwsh
-        run: Get-Process grids -ErrorAction SilentlyContinue | Stop-Process -Force
+        run: Get-Process latlat -ErrorAction SilentlyContinue | Stop-Process -Force
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -91,7 +181,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: grids-exe
+          name: latlat-exe
       - name: Double-click empty space goes to the parent folder
         shell: pwsh
         run: |
@@ -107,7 +197,7 @@ jobs:
           }
           "@
           function Click { [U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
-          $p = Start-Process -FilePath .\grids.exe -ArgumentList 'C:\Users\Public','C:\Windows' -PassThru
+          $p = Start-Process -FilePath .\LatLat.exe -ArgumentList 'C:\Users\Public','C:\Windows' -PassThru
           Start-Sleep -Seconds 10
           $p.Refresh(); $h = $p.MainWindowHandle
           [void][U]::ShowWindow($h, 3); [void][U]::SetForegroundWindow($h); Start-Sleep -Seconds 2
@@ -128,6 +218,377 @@ jobs:
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$PWD\behavior.png")
           Stop-Process -Id $p.Id -Force
+      - name: Drag from Explorer onto a folder row and list background
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing.Common
+          Add-Type @"
+          using System;
+          using System.Text;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public static class DropUi {
+            public delegate bool EnumProc(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+            [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+            [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+            [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+            [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+            public static RECT WindowRect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
+            [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
+            [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+            [DllImport("kernel32.dll")] static extern void Sleep(uint milliseconds);
+            public static void MediumIconView() {
+              keybd_event(0x11, 0, 0, UIntPtr.Zero); // Ctrl
+              keybd_event(0x10, 0, 0, UIntPtr.Zero); // Shift
+              keybd_event(0x33, 0, 0, UIntPtr.Zero); // 3 = Medium icons in Explorer
+              Sleep(120);
+              keybd_event(0x33, 0, 2, UIntPtr.Zero);
+              keybd_event(0x10, 0, 2, UIntPtr.Zero);
+              keybd_event(0x11, 0, 2, UIntPtr.Zero);
+            }
+            public static string HitChain(int x, int y) {
+              var h = WindowFromPoint(new POINT { X = x, Y = y });
+              var text = new StringBuilder();
+              for (int depth = 0; h != IntPtr.Zero && depth < 10; depth++) {
+                var cls = new StringBuilder(128);
+                GetClassNameW(h, cls, cls.Capacity);
+                if (depth > 0) text.Append(" <- ");
+                text.Append(h.ToInt64().ToString("X")).Append(":").Append(cls);
+                h = GetParent(h);
+              }
+              return text.ToString();
+            }
+            public static string ChildClasses(IntPtr parent) {
+              var text = new StringBuilder();
+              EnumProc cb = (h, l) => {
+                var cls = new StringBuilder(128);
+                GetClassNameW(h, cls, cls.Capacity);
+                if (text.Length > 0) text.Append("; ");
+                text.Append(h.ToInt64().ToString("X")).Append(":").Append(cls);
+                return text.Length < 3000;
+              };
+              EnumChildWindows(parent, cb, IntPtr.Zero);
+              GC.KeepAlive(cb);
+              return text.ToString();
+            }
+            public static IntPtr FindDescendant(IntPtr parent, string wanted) {
+              IntPtr found = IntPtr.Zero;
+              EnumProc cb = (h, l) => {
+                var s = new StringBuilder(128);
+                GetClassNameW(h, s, s.Capacity);
+                if (String.Equals(s.ToString(), wanted, StringComparison.Ordinal)) { found = h; return false; }
+                return true;
+              };
+              EnumChildWindows(parent, cb, IntPtr.Zero);
+              GC.KeepAlive(cb);
+              return found;
+            }
+            public static IntPtr[] FindDescendants(IntPtr parent, string wanted) {
+              var found = new List<IntPtr>();
+              EnumProc cb = (h, l) => {
+                var s = new StringBuilder(128);
+                GetClassNameW(h, s, s.Capacity);
+                if (String.Equals(s.ToString(), wanted, StringComparison.Ordinal)) found.Add(h);
+                return true;
+              };
+              EnumChildWindows(parent, cb, IntPtr.Zero);
+              GC.KeepAlive(cb);
+              return found.ToArray();
+            }
+            public static void ClickAt(int x, int y) {
+              SetCursorPos(x, y); Sleep(120);
+              mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+              mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+              Sleep(180);
+            }
+            [StructLayout(LayoutKind.Sequential)] public struct CURSORINFO {
+              public int cbSize, flags; public IntPtr hCursor; public POINT ptScreenPos;
+            }
+            [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO info);
+            [DllImport("user32.dll")] public static extern bool DrawIconEx(IntPtr hdc, int x, int y, IntPtr icon, int cx, int cy, uint step, IntPtr flickerFree, uint flags);
+            public static CURSORINFO CurrentCursor() {
+              var ci = new CURSORINFO(); ci.cbSize = Marshal.SizeOf(typeof(CURSORINFO));
+              GetCursorInfo(ref ci);
+              return ci;
+            }
+            static void BeginDrag(int sx, int sy, int tx, int ty, bool ctrl) {
+              SetCursorPos(sx, sy); Sleep(400);
+              if (ctrl) keybd_event(0x11, 0, 0, UIntPtr.Zero);
+              mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); Sleep(250);
+              for (int n = 1; n <= 20; n++) {
+                SetCursorPos(sx + (tx - sx) * n / 20, sy + (ty - sy) * n / 20);
+                Sleep(35);
+              }
+            }
+            public static void EndDrag(bool ctrl) {
+              mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); Sleep(500);
+              if (ctrl) keybd_event(0x11, 0, 0x0002, UIntPtr.Zero);
+            }
+            public static void Drag(int sx, int sy, int tx, int ty, bool ctrl) {
+              BeginDrag(sx, sy, tx, ty, ctrl);
+              Sleep(700);
+              EndDrag(ctrl);
+            }
+            public static void DragHold(int sx, int sy, int tx, int ty, bool ctrl) {
+              BeginDrag(sx, sy, tx, ty, ctrl);
+              Sleep(700);
+            }
+          }
+          "@
+          $base = Join-Path $env:TEMP 'latlat-ole-drop-test'
+          $source = Join-Path $base 'Source'
+          $target = Join-Path $base 'Target'
+          $folderA = Join-Path $target 'Folder-A'
+          $folderB = Join-Path $target 'Folder-B'
+          New-Item -ItemType Directory -Force -Path $source,$folderA,$folderB | Out-Null
+          Set-Content -Path (Join-Path $source 'to-folder.txt') -Value 'folder row drop'
+          Set-Content -Path (Join-Path $source 'to-gap.txt') -Value 'inter-folder gap drop'
+          Set-Content -Path (Join-Path $source 'to-target.txt') -Value 'background drop'
+          $diagPath = Join-Path $env:TEMP 'LatLat-drop-diag.log'
+          Remove-Item $diagPath -Force -ErrorAction SilentlyContinue
+          $env:LATLAT_DROP_DIAG = '1'
+          $p = Start-Process -FilePath .\LatLat.exe -ArgumentList ('"' + $source + '" "' + $target + '"') -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $p.Refresh()
+            if ($p.HasExited -or $p.MainWindowHandle -eq 0) { throw 'LatLat did not create a main window' }
+            [void][DropUi]::ShowWindow($p.MainWindowHandle, 3)
+            Start-Sleep -Seconds 2
+            $panes = [DropUi]::FindDescendants($p.MainWindowHandle, 'LatLatPane')
+            if ($panes.Length -lt 2) { throw "Expected source and target LatLat panes; found $($panes.Length)" }
+            $sourcePane = $panes[0]
+            $pane = $panes[1]
+            $sourceList = [DropUi]::FindDescendant($sourcePane, 'DirectUIHWND')
+            if ($sourceList -eq [IntPtr]::Zero) { $sourceList = [DropUi]::FindDescendant($sourcePane, 'SysListView32') }
+            $list = [DropUi]::FindDescendant($pane, 'DirectUIHWND')
+            if ($list -eq [IntPtr]::Zero) { $list = [DropUi]::FindDescendant($pane, 'SysListView32') }
+            if ($sourceList -eq [IntPtr]::Zero -or $list -eq [IntPtr]::Zero) { throw 'Source or target Explorer item-list HWND not found' }
+
+          $itemCondition = [System.Windows.Automation.PropertyCondition]::new(
+              [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+              [System.Windows.Automation.ControlType]::ListItem)
+            $targetList = [System.Windows.Automation.AutomationElement]::FromHandle($list)
+            $targetItems = $targetList.FindAll([System.Windows.Automation.TreeScope]::Children, $itemCondition)
+            $folderItem = $null
+            $bottom = 0.0
+            foreach ($item in $targetItems) {
+              $name = $item.Current.Name
+              $rect = $item.Current.BoundingRectangle
+              if ($rect.Bottom -gt $bottom) { $bottom = $rect.Bottom }
+              if ($name -eq 'Folder-A' -or $name.StartsWith('Folder-A,', [StringComparison]::OrdinalIgnoreCase)) { $folderItem = $item }
+            }
+            if ($null -eq $folderItem) { throw ("Folder-A UIA row not found; rows: " + (($targetItems | ForEach-Object { $_.Current.Name }) -join '; ')) }
+            $folderRect = $folderItem.Current.BoundingRectangle
+            "BEHAVIOR drop target row: name='$($folderItem.Current.Name)' bounds=[$($folderRect.Left),$($folderRect.Top),$($folderRect.Right),$($folderRect.Bottom)] list=$list"
+
+            $sourceWindow = [System.Windows.Automation.AutomationElement]::FromHandle($sourceList)
+            $sourceItems = $sourceWindow.FindAll([System.Windows.Automation.TreeScope]::Children, $itemCondition)
+            $sourceItem = $null
+            foreach ($item in $sourceItems) {
+              if ($item.Current.Name.StartsWith('to-folder', [StringComparison]::OrdinalIgnoreCase)) { $sourceItem = $item; break }
+            }
+            if ($null -eq $sourceItem) { throw 'Source LatLat pane file row not found through UI Automation' }
+
+            # Both drag source and target are the two Shell views hosted inside this LatLat window.
+            $sourceHwnd = $p.MainWindowHandle
+            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            [void][DropUi]::SetForegroundWindow($p.MainWindowHandle)
+            Start-Sleep -Milliseconds 500
+            $folderRect = $folderItem.Current.BoundingRectangle
+            $sourceRect = $sourceItem.Current.BoundingRectangle
+            $targetBounds = [DropUi]::WindowRect($list)
+            $sourceBounds = [DropUi]::WindowRect($sourceList)
+            # UIA may report an item's full logical row even where the child HWND clips it.
+            # Drop only inside the intersection of the row and the actual registered HWND.
+            $targetLeft = [math]::Max($folderRect.Left, $targetBounds.Left)
+            $targetTop = [math]::Max($folderRect.Top, $targetBounds.Top)
+            $targetRight = [math]::Min($folderRect.Right, $targetBounds.Right)
+            $targetBottom = [math]::Min($folderRect.Bottom, $targetBounds.Bottom)
+            $sourceLeft = [math]::Max($sourceRect.Left, $sourceBounds.Left)
+            $sourceTop = [math]::Max($sourceRect.Top, $sourceBounds.Top)
+            $sourceRight = [math]::Min($sourceRect.Right, $sourceBounds.Right)
+            $sourceBottom = [math]::Min($sourceRect.Bottom, $sourceBounds.Bottom)
+            if ($targetRight -le $targetLeft -or $targetBottom -le $targetTop) {
+              throw "Folder-A UIA row has no visible intersection with the registered list HWND. row=[$($folderRect.Left),$($folderRect.Top),$($folderRect.Right),$($folderRect.Bottom)] list=[$($targetBounds.Left),$($targetBounds.Top),$($targetBounds.Right),$($targetBounds.Bottom)]"
+            }
+            if ($sourceRight -le $sourceLeft -or $sourceBottom -le $sourceTop) {
+              throw "Source file UIA row is outside the Explorer window. row=[$($sourceRect.Left),$($sourceRect.Top),$($sourceRect.Right),$($sourceRect.Bottom)] window=[$($sourceBounds.Left),$($sourceBounds.Top),$($sourceBounds.Right),$($sourceBounds.Bottom)]"
+            }
+            # A ListItem's UIA rectangle spans the entire details row, including the Date/Type/Size
+            # columns. Start and land inside the left Name column (after the icon), not at row centre:
+            # the source must actually grab the file name and the target must hit the folder name cell.
+            $dropX = [int][math]::Min($targetLeft + 70, $targetRight - 8)
+            $dropY = [int](($targetTop + $targetBottom) / 2)
+            $startX = [int][math]::Min($sourceLeft + 70, $sourceRight - 8)
+            $startY = [int](($sourceTop + $sourceBottom) / 2)
+            "BEHAVIOR name-column points: source=[$startX,$startY] target=[$dropX,$dropY]"
+            "BEHAVIOR source WindowFromPoint chain: " + [DropUi]::HitChain($startX, $startY)
+            "BEHAVIOR target WindowFromPoint chain: " + [DropUi]::HitChain($dropX, $dropY)
+            "BEHAVIOR registered list descendant classes: " + [DropUi]::ChildClasses($pane)
+            $bottom = 0.0
+            foreach ($item in $targetItems) {
+              $rect = $item.Current.BoundingRectangle
+              if ($rect.Bottom -gt $bottom) { $bottom = $rect.Bottom }
+            }
+            "BEHAVIOR tiled windows: source=[$($sourceRect.Left),$($sourceRect.Top),$($sourceRect.Right),$($sourceRect.Bottom)] target=[$($folderRect.Left),$($folderRect.Top),$($folderRect.Right),$($folderRect.Bottom)] screen=$($screen.Width)x$($screen.Height)"
+            [DropUi]::Drag($startX, $startY, $dropX, $dropY, $true)
+            $folderResult = Join-Path $folderA 'to-folder.txt'
+            for ($attempt = 0; $attempt -lt 15 -and !(Test-Path $folderResult); $attempt++) { Start-Sleep -Seconds 1 }
+            if (!(Test-Path $folderResult)) {
+              $rootResult = Join-Path $target 'to-folder.txt'
+              $sourceResult = Join-Path $source 'to-folder.txt'
+              $found = @(Get-ChildItem -LiteralPath $base -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+              if (Test-Path $diagPath) {
+                'DROP DIAGNOSTICS BEGIN'
+                Get-Content -LiteralPath $diagPath
+                'DROP DIAGNOSTICS END'
+              } else {
+                'DROP DIAGNOSTICS: no file created; custom IDropTarget may not have received DragEnter'
+              }
+              throw ("OLE drag onto Folder-A failed: folderA=" + (Test-Path $folderResult) +
+                "; targetRoot=" + (Test-Path $rootResult) + "; source=" + (Test-Path $sourceResult) +
+                "; files=" + ($found -join '; '))
+            }
+            'BEHAVIOR drag_folder_row: PASS'
+
+            # Focus the target pane before switching only its Shell view to Medium icons.
+            [DropUi]::ClickAt([int]($folderRect.Left + 70), [int](($folderRect.Top + $folderRect.Bottom) / 2))
+            [DropUi]::MediumIconView()
+            Start-Sleep -Seconds 2
+            $targetList = [System.Windows.Automation.AutomationElement]::FromHandle($list)
+            $targetItems = $targetList.FindAll([System.Windows.Automation.TreeScope]::Children, $itemCondition)
+            $folderARect = $null; $folderBRect = $null
+            foreach ($item in $targetItems) {
+              $name = $item.Current.Name
+              if ($name -eq 'Folder-A' -or $name.StartsWith('Folder-A,', [StringComparison]::OrdinalIgnoreCase)) { $folderARect = $item.Current.BoundingRectangle }
+              if ($name -eq 'Folder-B' -or $name.StartsWith('Folder-B,', [StringComparison]::OrdinalIgnoreCase)) { $folderBRect = $item.Current.BoundingRectangle }
+            }
+            if ($null -eq $folderARect -or $null -eq $folderBRect) { throw 'Folder-A / Folder-B UIA bounds missing after switching to Medium icons' }
+            $gapCandidates = @()
+            $overlapTop = [math]::Max($folderARect.Top, $folderBRect.Top)
+            $overlapBottom = [math]::Min($folderARect.Bottom, $folderBRect.Bottom)
+            if ($overlapBottom - $overlapTop -ge 8) {
+              if ($folderARect.Right -lt $folderBRect.Left) {
+                $gapCandidates += [pscustomobject]@{ Width = $folderBRect.Left - $folderARect.Right; X = [int][math]::Floor(($folderARect.Right + $folderBRect.Left) / 2.0); Y = [int][math]::Floor(($overlapTop + $overlapBottom) / 2.0) }
+              }
+              if ($folderBRect.Right -lt $folderARect.Left) {
+                $gapCandidates += [pscustomobject]@{ Width = $folderARect.Left - $folderBRect.Right; X = [int][math]::Floor(($folderBRect.Right + $folderARect.Left) / 2.0); Y = [int][math]::Floor(($overlapTop + $overlapBottom) / 2.0) }
+              }
+            }
+            $overlapLeft = [math]::Max($folderARect.Left, $folderBRect.Left)
+            $overlapRight = [math]::Min($folderARect.Right, $folderBRect.Right)
+            if ($overlapRight - $overlapLeft -ge 8) {
+              if ($folderARect.Bottom -lt $folderBRect.Top) {
+                $gapCandidates += [pscustomobject]@{ Width = $folderBRect.Top - $folderARect.Bottom; X = [int][math]::Floor(($overlapLeft + $overlapRight) / 2.0); Y = [int][math]::Floor(($folderARect.Bottom + $folderBRect.Top) / 2.0) }
+              }
+              if ($folderBRect.Bottom -lt $folderARect.Top) {
+                $gapCandidates += [pscustomobject]@{ Width = $folderARect.Top - $folderBRect.Bottom; X = [int][math]::Floor(($overlapLeft + $overlapRight) / 2.0); Y = [int][math]::Floor(($folderBRect.Bottom + $folderARect.Top) / 2.0) }
+              }
+            }
+            $gap = $gapCandidates | Sort-Object Width -Descending | Select-Object -First 1
+            if ($null -eq $gap -or $gap.Width -lt 1) {
+              throw ("No physical gap between Folder-A and Folder-B after Medium-icon layout. A=[$($folderARect.Left),$($folderARect.Top),$($folderARect.Right),$($folderARect.Bottom)] B=[$($folderBRect.Left),$($folderBRect.Top),$($folderBRect.Right),$($folderBRect.Bottom)]")
+            }
+            $listRect = [DropUi]::WindowRect($list)
+            if ($gap.X -le $listRect.Left -or $gap.X -ge $listRect.Right -or $gap.Y -le $listRect.Top -or $gap.Y -ge $listRect.Bottom) {
+              throw ("Computed folder gap is outside the registered list HWND: gap=[$($gap.X),$($gap.Y)] list=[$($listRect.Left),$($listRect.Top),$($listRect.Right),$($listRect.Bottom)]")
+            }
+            $sourceGapItem = $null
+            $sourceGapItems = $sourceWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)
+            foreach ($item in $sourceGapItems) { if ($item.Current.Name.StartsWith('to-gap', [StringComparison]::OrdinalIgnoreCase)) { $sourceGapItem = $item; break } }
+            if ($null -eq $sourceGapItem) { throw 'Source file to-gap.txt row not found' }
+            $sourceGapRect = $sourceGapItem.Current.BoundingRectangle
+            "BEHAVIOR inter-folder gap: A=[$($folderARect.Left),$($folderARect.Top),$($folderARect.Right),$($folderARect.Bottom)] B=[$($folderBRect.Left),$($folderBRect.Top),$($folderBRect.Right),$($folderBRect.Bottom)] point=[$($gap.X),$($gap.Y)] width=$($gap.Width)"
+            [void][DropUi]::SetForegroundWindow($sourceHwnd)
+            [DropUi]::DragHold(
+              [int](($sourceGapRect.Left + $sourceGapRect.Right) / 2),
+              [int](($sourceGapRect.Top + $sourceGapRect.Bottom) / 2),
+              $gap.X,
+              $gap.Y,
+              $false)
+            try {
+              $cursorInfo = [DropUi]::CurrentCursor()
+              $cursorBitmap = [System.Drawing.Bitmap]::new(64, 64)
+              $cursorGraphics = [System.Drawing.Graphics]::FromImage($cursorBitmap)
+              $cursorHdc = $cursorGraphics.GetHdc()
+              [void][DropUi]::DrawIconEx($cursorHdc, 8, 8, $cursorInfo.hCursor, 48, 48, 0, [IntPtr]::Zero, 3)
+              $cursorGraphics.ReleaseHdc($cursorHdc)
+              $cursorBitmap.Save((Join-Path $PWD 'gap-cursor.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+              $cursorGraphics.Dispose(); $cursorBitmap.Dispose()
+              $screenBounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $dragScreen = [System.Drawing.Bitmap]::new($screenBounds.Width, $screenBounds.Height)
+              $dragGraphics = [System.Drawing.Graphics]::FromImage($dragScreen)
+              $dragGraphics.CopyFromScreen($screenBounds.Location, [System.Drawing.Point]::Empty, $screenBounds.Size)
+              $dragScreen.Save((Join-Path $PWD 'gap-drag-screen.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+              $dragGraphics.Dispose(); $dragScreen.Dispose()
+              "BEHAVIOR gap cursor: flags=0x$('{0:X}' -f $cursorInfo.flags) hCursor=0x$('{0:X}' -f $cursorInfo.hCursor.ToInt64()) screen=($($cursorInfo.ptScreenPos.X),$($cursorInfo.ptScreenPos.Y))"
+            } finally {
+              [DropUi]::EndDrag($false)
+            }
+            if (Test-Path $diagPath) {
+              'DROP DIAGNOSTICS AFTER GAP BEGIN'
+              Get-Content -LiteralPath $diagPath
+              'DROP DIAGNOSTICS AFTER GAP END'
+            } else {
+              "DROP DIAGNOSTICS AFTER GAP: missing $diagPath"
+            }
+            $gapResult = Join-Path $target 'to-gap.txt'
+            if (Test-Path $diagPath) { 'DROP DIAGNOSTICS AFTER GAP HOVER'; Get-Content -LiteralPath $diagPath }
+            for ($attempt = 0; $attempt -lt 15 -and !(Test-Path $gapResult); $attempt++) { Start-Sleep -Seconds 1 }
+            if (!(Test-Path $gapResult)) {
+              $inA = Test-Path (Join-Path $folderA 'to-gap.txt')
+              $inB = Test-Path (Join-Path $folderB 'to-gap.txt')
+              $inSource = Test-Path (Join-Path $source 'to-gap.txt')
+              throw ("Inter-folder gap drop did not go to Target. parent=" + (Test-Path $gapResult) + "; Folder-A=" + $inA + "; Folder-B=" + $inB + "; source=" + $inSource)
+            }
+            if ((Test-Path (Join-Path $folderA 'to-gap.txt')) -or (Test-Path (Join-Path $folderB 'to-gap.txt'))) {
+              throw 'Inter-folder gap drop was incorrectly routed into Folder-A or Folder-B'
+            }
+            if (!(Test-Path (Join-Path $source 'to-gap.txt'))) {
+              throw 'Default inter-folder gap drop did not preserve the source file (expected copy)'
+            }
+            'BEHAVIOR drag_inter_folder_gap_to_parent: PASS'
+            'BEHAVIOR gap_default_copy_source_kept: PASS'
+
+            # Re-read the visible items after the view switch and parent-folder copy, so the next
+            # blank-area drop is placed below the actual last icon (not the old Details-view rows).
+            $bottom = 0.0
+            $targetItems = $targetList.FindAll([System.Windows.Automation.TreeScope]::Children, $itemCondition)
+            foreach ($item in $targetItems) {
+              $rect = $item.Current.BoundingRectangle
+              if ($rect.Bottom -gt $bottom) { $bottom = $rect.Bottom }
+            }
+
+            # Drop a second file below the last visible item, still inside the Explorer list.
+            $listRect = $targetList.Current.BoundingRectangle
+            $blankY = [int][math]::Min($bottom + 24, $listRect.Bottom - 24)
+            if ($blankY -le $bottom -or $blankY -ge $listRect.Bottom) { throw "No usable blank list area: bottom=$bottom list=$($listRect.Bottom)" }
+            $sourceItem2 = $null
+            $sourceItems2 = $sourceWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)
+            foreach ($item in $sourceItems2) { if ($item.Current.Name.StartsWith('to-target', [StringComparison]::OrdinalIgnoreCase)) { $sourceItem2 = $item; break } }
+            if ($null -eq $sourceItem2) { throw 'Second source file row not found' }
+            $sourceRect2 = $sourceItem2.Current.BoundingRectangle
+            [void][DropUi]::SetForegroundWindow($sourceHwnd)
+            [DropUi]::Drag(
+              [int](($sourceRect2.Left + $sourceRect2.Right) / 2),
+              [int](($sourceRect2.Top + $sourceRect2.Bottom) / 2),
+              [int](($listRect.Left + $listRect.Right) / 2),
+              $blankY,
+              $true)
+            $backgroundResult = Join-Path $target 'to-target.txt'
+            for ($attempt = 0; $attempt -lt 15 -and !(Test-Path $backgroundResult); $attempt++) { Start-Sleep -Seconds 1 }
+            if (!(Test-Path $backgroundResult)) { throw 'OLE drag onto blank list area did not place the file in Target' }
+            'BEHAVIOR drag_list_background: PASS'
+          } finally {
+            if ($null -ne $p -and !$p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
       - name: Pane numbers in 3x3 at the boundary width and in 4x4 (10-16)
         shell: pwsh
         run: |
@@ -145,7 +606,7 @@ jobs:
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
             public static List<IntPtr> Panes(IntPtr main) {
               var l = new List<IntPtr>(); var c = IntPtr.Zero;
-              while ((c = FindWindowEx(main, c, "GridsPane", null)) != IntPtr.Zero) if (IsWindowVisible(c)) l.Add(c);
+              while ((c = FindWindowEx(main, c, "LatLatPane", null)) != IntPtr.Zero) if (IsWindowVisible(c)) l.Add(c);
               return l;
             }
           }
@@ -156,10 +617,10 @@ jobs:
             'C:\Windows\Temp','C:\ProgramData','C:\Program Files (x86)','C:\Windows\Web','C:\Windows\Help','C:\Windows\Logs',
             'C:\Windows\Media','C:\Windows\INF','C:\Windows\Cursors','C:\Windows\Boot'
           function Launch($cols, $colr, $n) {
-            Get-Process grids -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 1
+            Get-Process latlat -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 1
             $ini = "side=120`ncols=$cols`ncolr=$colr`n" + ((0..($n - 1) | ForEach-Object { "p$_=$($dirs[$_])`n" }) -join '')
-            Set-Content -Path .\grids.ini -Value $ini -Encoding ascii -NoNewline
-            $p = Start-Process -FilePath .\grids.exe -PassThru
+            Set-Content -Path .\latlat.ini -Value $ini -Encoding ascii -NoNewline
+            $p = Start-Process -FilePath .\LatLat.exe -PassThru
             Start-Sleep -Seconds 10
             $p.Refresh(); $h = $p.MainWindowHandle
             [void][W]::SetForegroundWindow($h); $h
@@ -204,7 +665,7 @@ jobs:
           $h = Launch '4,4,4,4' '0.15,0.15,0.35,0.35' 16
           [void][W]::ShowWindow($h, 3)
           Check '4x4' $h
-          Get-Process grids -ErrorAction SilentlyContinue | Stop-Process -Force
+          Get-Process latlat -ErrorAction SilentlyContinue | Stop-Process -Force
       - uses: actions/upload-artifact@v4
         if: always()
         with:

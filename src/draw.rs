@@ -132,8 +132,13 @@ unsafe fn draw_button_face(d: &DRAWITEMSTRUCT) {
     // a pane's ← / → / ↑ with nowhere to go (nav.rs): faint, and no hover shade; pressed still shades, as it may be wrong
     let faint = !on_main && nav_dim_of(parent, id);
     let hot = (hover == d.hwndItem && !faint) || tour_target() == d.hwndItem;
-    let (bg, ink) = if on_main { (pal().bg, pal().text) } else { header_colors(parent) };
-    let tinted = bg != pal().bg && bg != pal().card;
+    let (header_bg, header_ink) = if on_main { (pal().bg, pal().text) } else { header_colors(parent) };
+    let refresh_in_addr = if !on_main && id == ID_REFRESH {
+        let pg = pane_geo_of(parent, app(|a| a.dpi));
+        pg.refresh.right > pg.refresh.left && pg.refresh.left >= pg.addr.left && pg.refresh.right <= pg.addr.right
+    } else { false };
+    let (bg, ink) = if refresh_in_addr { (pal().pill, pal().text) } else { (header_bg, header_ink) };
+    let tinted = !refresh_in_addr && bg != pal().bg && bg != pal().card;
     fill(dc, rc, bg);
     if pressed || hot {
         fill(dc, rc, blend(bg, ink, press_tint(tinted, pressed)));
@@ -149,7 +154,7 @@ unsafe fn draw_button_face(d: &DRAWITEMSTRUCT) {
         return draw_star(dc, rc, fg, Star::Plus, dpi);
     }
     if !on_main {
-        if let Some(turn) = (id == ID_UP).then(|| spin_turn(parent)).flatten() {
+        if let Some(turn) = (id == ID_REFRESH).then(|| spin_turn(parent)).flatten() {
             let back = if pressed || hot { blend(bg, ink, press_tint(tinted, pressed)) } else { bg };
             return draw_spin(dc, rc, back, fg, dpi, turn);
         }
@@ -229,7 +234,7 @@ unsafe fn draw_button_face(d: &DRAWITEMSTRUCT) {
     }
 }
 
-// ---------- F5: the pane's up arrow turns into ↻ and spins ----------
+// ---------- Refresh (F5): its toolbar glyph turns into a spinning arrow ----------
 // One turn per second, steady. A press while it spins keeps it going at least half a turn more, and it always
 // stops on a whole turn, where ↑ comes back: pressed at 0 s, 0.9 s and 1.5 s, it stops at 2 s.
 const SPIN_TURN: Duration = Duration::from_millis(1000);
@@ -267,7 +272,7 @@ pub(crate) unsafe fn spin_tick(h: HWND) {
 }
 
 unsafe fn spin_redraw(h: HWND) {
-    if let Ok(b) = GetDlgItem(Some(h), ID_UP) {
+    if let Ok(b) = GetDlgItem(Some(h), ID_REFRESH) {
         _ = InvalidateRect(Some(b), None, false);
     }
 }

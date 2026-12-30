@@ -5,7 +5,7 @@ use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 
 // ---------- taskbar / Start jump list: saved sessions, favourites, recent folders ----------
-// Each link runs this grids.exe again; a running copy takes the arguments (WM_COPYDATA → open_args).
+// Each link runs this latlat.exe again; a running copy takes the arguments (WM_COPYDATA → open_args).
 // No explicit AppUserModelID: the list belongs to this exe's own taskbar ID, so portable copies stay apart.
 
 /// First argument of a jump-list folder link: the rest are folders, even one named like a session file.
@@ -118,9 +118,9 @@ thread_local! {
     static JUMP: RefCell<Jump> = const { RefCell::new(Jump { sessions: None, removed: None, slots: 10, last: None, at: None }) };
 }
 
-// Next to grids.ini, so each portable copy keeps its own. Only written once something is taken off the list.
+// Next to latlat.ini, so each portable copy keeps its own. Only written once something is taken off the list.
 fn removed_path() -> PathBuf {
-    ini_path().with_file_name("grids-jumplist-removed.txt")
+    ini_path().with_file_name("latlat-jumplist-removed.txt")
 }
 
 fn session_files() -> Vec<PathBuf> {
@@ -228,14 +228,14 @@ unsafe fn make_link(exe: &HSTRING, l: &JumpLink, icon: (&HSTRING, i32)) -> Resul
 }
 
 // ---------- a desktop shortcut to a session (right-click on a session card) ----------
-// The same link a jump-list session item is: this grids.exe with the session file as its one argument. No
+// The same link a jump-list session item is: this latlat.exe with the session file as its one argument. No
 // AppUserModelID of its own, so it is just like a shortcut made by hand (its Properties › Shortcut key works).
 
 /// What a file name on the desktop holds for the shortcut being made.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Slot {
     Free,
-    Mine,  // a Grids link to this same exe and session: left as it is
+    Mine,  // a LatLat link to this same exe and session: left as it is
     Other, // anything else, or a link that can't be read: never replaced
 }
 
@@ -244,11 +244,11 @@ pub(crate) enum LinkFail {
     Os(String), // Windows' reason
 }
 
-/// The shortcut's file name: "<name> (Grids).lnk", or " (2)" … " (9)" after it when that's taken by another
+/// The shortcut's file name: "<name> (LatLat).lnk", or " (2)" … " (9)" after it when that's taken by another
 /// file. A name that already holds this same link is used again, so making it twice doesn't leave two.
 /// None = all nine are taken.
 pub(crate) fn shortcut_name(stem: &str, slot: impl Fn(&str) -> Slot) -> Option<String> {
-    let names: Vec<String> = (1..=9).map(|k| if k == 1 { format!("{stem} (Grids).lnk") } else { format!("{stem} (Grids) ({k}).lnk") }).collect();
+    let names: Vec<String> = (1..=9).map(|k| if k == 1 { format!("{stem} (LatLat).lnk") } else { format!("{stem} (LatLat) ({k}).lnk") }).collect();
     let slots: Vec<Slot> = names.iter().map(|n| slot(n)).collect();
     let k = slots.iter().position(|s| *s == Slot::Mine).or_else(|| slots.iter().position(|s| *s == Slot::Free))?;
     Some(names[k].clone())
@@ -258,7 +258,7 @@ pub(crate) fn shortcut_name(stem: &str, slot: impl Fn(&str) -> Slot) -> Option<S
 pub(crate) fn shortcut_note(ko: bool, name: &str, fail: Option<&LinkFail>) -> String {
     let (en, kr) = match fail {
         None => ("Desktop shortcut to \"{name}\" made", "바탕 화면에 \"{name}\" 바로 가기를 만듦"),
-        Some(LinkFail::Taken) => ("No shortcut made: the desktop's \"{name} (Grids)\" names belong to other files", "바로 가기를 만들지 않음: 바탕 화면의 \"{name} (Grids)\" 이름을 다른 파일이 쓰고 있음"),
+        Some(LinkFail::Taken) => ("No shortcut made: the desktop's \"{name} (LatLat)\" names belong to other files", "바로 가기를 만들지 않음: 바탕 화면의 \"{name} (LatLat)\" 이름을 다른 파일이 쓰고 있음"),
         Some(LinkFail::Os(_)) => ("Couldn't make a desktop shortcut to \"{name}\": {why}", "바탕 화면에 \"{name}\" 바로 가기를 만들지 못함: {why}"),
     };
     let why = match fail {
@@ -272,7 +272,7 @@ fn wide_str(b: &[u16]) -> String {
     String::from_utf16_lossy(&b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())])
 }
 
-// What `file` holds: nothing, this same Grids link (target exe and arguments), or something else.
+// What `file` holds: nothing, this same LatLat link (target exe and arguments), or something else.
 unsafe fn link_slot(file: &Path, exe: &Path, args: &str) -> Slot {
     match std::fs::symlink_metadata(file) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Slot::Free,
@@ -317,7 +317,7 @@ pub(crate) unsafe fn desktop_shortcut(session: &Path, ko: bool) -> std::result::
             link.SetWorkingDirectory(&HSTRING::from(dir.as_os_str()))?;
         }
         link.SetIconLocation(&exe_w, 0)?;
-        let desc = if ko { format!("Grids 세션: {stem}") } else { format!("Grids session: {stem}") };
+        let desc = if ko { format!("LatLat 세션: {stem}") } else { format!("LatLat session: {stem}") };
         _ = link.SetDescription(&HSTRING::from(desc)); // the tooltip; too long a name just goes without
         link.cast::<IPersistFile>()?.Save(&HSTRING::from(file.as_os_str()), true)
     })()
@@ -392,25 +392,25 @@ mod tests {
     #[test]
     fn shortcut_names() {
         let free = |_: &str| Slot::Free;
-        assert_eq!(shortcut_name("업무 4분할", free).as_deref(), Some("업무 4분할 (Grids).lnk"));
+        assert_eq!(shortcut_name("업무 4분할", free).as_deref(), Some("업무 4분할 (LatLat).lnk"));
         // taken by another file: the next number, never replaced
-        let one_taken = |n: &str| if n == "a (Grids).lnk" { Slot::Other } else { Slot::Free };
-        assert_eq!(shortcut_name("a", one_taken).as_deref(), Some("a (Grids) (2).lnk"));
+        let one_taken = |n: &str| if n == "a (LatLat).lnk" { Slot::Other } else { Slot::Free };
+        assert_eq!(shortcut_name("a", one_taken).as_deref(), Some("a (LatLat) (2).lnk"));
         // made before under a number: that one is used again, not a second link
         let mine_at_3 = |n: &str| match n {
-            "a (Grids) (3).lnk" => Slot::Mine,
-            "a (Grids) (2).lnk" => Slot::Other,
+            "a (LatLat) (3).lnk" => Slot::Mine,
+            "a (LatLat) (2).lnk" => Slot::Other,
             _ => Slot::Free,
         };
-        assert_eq!(shortcut_name("a", mine_at_3).as_deref(), Some("a (Grids) (3).lnk"));
-        let last_free = |n: &str| if n == "a (Grids) (9).lnk" { Slot::Free } else { Slot::Other };
-        assert_eq!(shortcut_name("a", last_free).as_deref(), Some("a (Grids) (9).lnk"));
+        assert_eq!(shortcut_name("a", mine_at_3).as_deref(), Some("a (LatLat) (3).lnk"));
+        let last_free = |n: &str| if n == "a (LatLat) (9).lnk" { Slot::Free } else { Slot::Other };
+        assert_eq!(shortcut_name("a", last_free).as_deref(), Some("a (LatLat) (9).lnk"));
         assert_eq!(shortcut_name("a", |_| Slot::Other), None);
     }
 
     #[test]
     fn shortcut_args_are_one_session_path() {
-        for p in [r"C:\Grids\sessions\업무.grids", r"D:\my tools\Grids\sessions\a b.grids", r"\\srv\share\g\sessions\x.qdr"] {
+        for p in [r"C:\LatLat\sessions\업무.grids", r"D:\my tools\LatLat\sessions\a b.grids", r"\\srv\share\g\sessions\x.qdr"] {
             assert_eq!(split(&quote_arg(p)), vec![p.to_string()], "{p}");
             assert_eq!(session_arg(&split(&quote_arg(p))), Some(p));
         }

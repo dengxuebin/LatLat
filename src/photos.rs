@@ -38,7 +38,7 @@ pub(crate) fn is_photo_pick(p: usize) -> bool {
 
 // a run is under way: the menu entry is grey meanwhile
 static SHRINKING: AtomicBool = AtomicBool::new(false);
-// Grids is closing, or Windows asks to restart / sign out: the worker stops before its next photo
+// LatLat is closing, or Windows asks to restart / sign out: the worker stops before its next photo
 // (the window waits for JOBS; a restart is let through once the photo being made is done). Cleared by the next run.
 pub(crate) static PHOTOS_STOP: AtomicBool = AtomicBool::new(false);
 
@@ -462,7 +462,7 @@ mod tests {
         unsafe {
             _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap();
-            let d = std::env::temp_dir().join(format!("grids-photos-{}", std::process::id()));
+            let d = std::env::temp_dir().join(format!("latlat-photos-{}", std::process::id()));
             _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(&d).unwrap();
             // a 4000 × 3000 PNG: 1920 × 1440, still PNG, the original as it was, the same date modified

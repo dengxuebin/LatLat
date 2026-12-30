@@ -2,7 +2,7 @@ use crate::*;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 
-// ---------- Ctrl+Alt+G: another app's Open / Save dialog jumps to a folder open in Grids ----------
+// ---------- Ctrl+Alt+G: another app's Open / Save dialog jumps to a folder open in LatLat ----------
 // The chord is registered only while such a dialog is in front (a foreground WinEvent hook says when),
 // so everywhere else Ctrl+Alt+G stays with its app. Off in the View menu: no hook, no hotkey.
 // Navigation types the folder into the dialog's file name box and presses Enter: the only way both the
@@ -19,7 +19,7 @@ const RESTORE_TICKS: u8 = 12;
 const RESTORE_WAITS: u8 = 40; // looks the busy dialog didn't answer (one a second): it may take ~40 s to reach a slow share
 const TICK_MS: u32 = 150;
 const WAIT_MS: u32 = 1000;
-const SEND_MS: u32 = 200; // how long Grids waits on the dialog's thread for one message
+const SEND_MS: u32 = 200; // how long LatLat waits on the dialog's thread for one message
 
 #[derive(Default)]
 struct Watch {
@@ -38,7 +38,7 @@ fn with<R>(f: impl FnOnce(&mut Watch) -> R) -> R {
     WATCH.with(|w| f(&mut w.borrow_mut()))
 }
 
-/// A #32770 with a file name box, in another process (Grids' own dialogs and message boxes don't count).
+/// A #32770 with a file name box, in another process (LatLat' own dialogs and message boxes don't count).
 pub(crate) fn looks_like_file_dialog(class: &str, self_pid: u32, pid: u32, has_name_box: bool) -> bool {
     class == "#32770" && pid != 0 && pid != self_pid && has_name_box
 }
@@ -110,7 +110,7 @@ unsafe fn class_of(h: HWND) -> String {
 }
 
 // Every message to the dialog has a time limit: its thread may be stuck moving to a slow (network) folder, and a
-// plain SendMessageW would hold Grids' UI thread, every pane included, until it is done. None: no answer in time.
+// plain SendMessageW would hold LatLat' UI thread, every pane included, until it is done. None: no answer in time.
 // No SMTO_BLOCK: while waiting, messages sent to us still get through (the dialog's thread may be joined to ours).
 unsafe fn send_timeout(h: HWND, msg: u32, wp: usize, lp: isize) -> Option<isize> {
     let mut out = 0usize;
@@ -281,13 +281,13 @@ unsafe fn pick(dlg: HWND, list: &[(usize, String)]) -> Option<String> {
     let dpi = GetDpiForWindow(dlg).max(96) as i32;
     let (x, y) = (r.left + 16 * dpi / 96, r.top + 48 * dpi / 96);
     let menu = CreatePopupMenu().ok()?;
-    _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, &HSTRING::from(tr("Go to a folder open in Grids:", "Grids에 열린 폴더로 이동:")));
+    _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, &HSTRING::from(tr("Go to a folder open in LatLat:", "LatLat에 열린 폴더로 이동:")));
     _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
     for (n, (k, p)) in list.iter().enumerate() {
         _ = AppendMenuW(menu, MF_STRING, n + 1, &HSTRING::from(jump_label(*k, p)));
     }
     // A tiny window of ours owns the menu: the hotkey lets it take the foreground (the menu needs that for
-    // its keys) without bringing the Grids window over the dialog. The menu's dark/light follows Grids' theme.
+    // its keys) without bringing the LatLat window over the dialog. The menu's dark/light follows LatLat' theme.
     let host = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, w!("STATIC"), PCWSTR::null(), WS_POPUP, x, y, 1, 1, None, None, None, None).ok();
     let got = host.map(|host| {
         _ = ShowWindow(host, SW_SHOW);
@@ -376,7 +376,7 @@ mod tests {
     #[test]
     fn dialog_detection() {
         assert!(looks_like_file_dialog("#32770", 4, 9, true));
-        assert!(!looks_like_file_dialog("#32770", 4, 4, true)); // Grids' own
+        assert!(!looks_like_file_dialog("#32770", 4, 4, true)); // LatLat' own
         assert!(!looks_like_file_dialog("#32770", 4, 9, false)); // a message box
         assert!(!looks_like_file_dialog("Notepad", 4, 9, true));
         assert!(!looks_like_file_dialog("#32770", 4, 0, true));

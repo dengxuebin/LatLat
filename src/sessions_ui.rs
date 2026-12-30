@@ -3,7 +3,7 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 
 // ---------- sessions ----------
 
-// grids.ini text for the current state. Views must be saved first (save_view).
+// latlat.ini text for the current state. Views must be saved first (save_view).
 unsafe fn ini_now() -> String {
     let main = app(|a| a.main);
     if !IsIconic(main).as_bool() && !app(|a| a.was_max) {
@@ -22,7 +22,7 @@ unsafe fn ini_now() -> String {
             let now = Instant::now();
             if a.place_sig != sig {
                 // a new setup while running: where the window is now is Windows' doing
-                // (place_sig starts as the setup Grids opened on, so the first saves after start are not held)
+                // (place_sig starts as the setup LatLat opened on, so the first saves after start are not held)
                 (a.place_sig, a.place_settle) = (sig.clone(), Some(now + Duration::from_secs(5)));
             }
             if a.place_settle.is_some_and(|t| now < t) {
@@ -59,7 +59,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner()) // a panicked writer must not stop the last save
 }
 
-// grids.ini written off the window's thread (as VS Code and browsers keep settings): next to the exe it may be
+// latlat.ini written off the window's thread (as VS Code and browsers keep settings): next to the exe it may be
 // on a USB stick, a network share or a disk a virus scanner holds, and a write there froze the window on every
 // folder change. Autosave hands in the newest text and goes on; one worker writes, skipping texts already
 // overtaken. Closing and Windows ending still write right there (write_now).
@@ -67,7 +67,7 @@ pub(crate) struct IniWriter {
     path: PathBuf,
     q: Mutex<IniQ>,
     cv: Condvar,
-    io: Mutex<()>, // held for every write (worker and last save): one grids.ini.tmp at a time, no older text last
+    io: Mutex<()>, // held for every write (worker and last save): one latlat.ini.tmp at a time, no older text last
 }
 
 #[derive(Default)]
@@ -78,7 +78,7 @@ struct IniQ {
     done: Option<(u64, IniOut)>, // the worker's last finished write (number, how it went), for autosave
     on_disk: Option<String>,     // text of the last write that worked
     started: bool,               // the worker thread runs
-    closed: bool,                // Grids closes / Windows ends: nothing more is handed in
+    closed: bool,                // LatLat closes / Windows ends: nothing more is handed in
 }
 
 impl IniWriter {
@@ -130,7 +130,7 @@ impl IniWriter {
     fn start(&'static self) -> bool {
         let mut q = lock(&self.q);
         if !q.started {
-            let spawned = std::thread::Builder::new().name("grids-ini".into()).spawn(move || loop {
+            let spawned = std::thread::Builder::new().name("latlat-ini".into()).spawn(move || loop {
                 let (n, text) = self.wait_job();
                 self.write_job(n, text);
             });
@@ -141,7 +141,7 @@ impl IniWriter {
 
     // The last save: waits for a write under way, drops what waits and writes `text` here. Unless the worker
     // write it waited for just put this very text there: a stuck share is not waited for twice (otherwise it
-    // always writes, as before: grids.ini may have been removed or changed outside meanwhile).
+    // always writes, as before: latlat.ini may have been removed or changed outside meanwhile).
     // `close`: no more pushes once it is written; after a failure autosave still tries again in 5 seconds.
     pub(crate) fn write_now(&self, text: &str, close: bool) -> IniOut {
         let before = lock(&self.q).written;
@@ -170,15 +170,15 @@ fn ini_writer() -> &'static IniWriter {
     W.get_or_init(|| IniWriter::new(ini_path()))
 }
 
-// How a grids.ini write went. Copy + PartialEq: write_now compares the worker's last result.
+// How a latlat.ini write went. Copy + PartialEq: write_now compares the worker's last result.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum IniOut {
     Saved,
-    Denied, // grids.ini.tmp could not even be made: no permission, or write-protected media
-    Failed, // anything else (a scanner holding grids.ini while it is swapped in, disk full, a share gone)
+    Denied, // latlat.ini.tmp could not even be made: no permission, or write-protected media
+    Failed, // anything else (a scanner holding latlat.ini while it is swapped in, disk full, a share gone)
 }
 
-// Only a refused grids.ini.tmp is a permission problem: a virus scanner or indexer holding grids.ini also makes the
+// Only a refused latlat.ini.tmp is a permission problem: a virus scanner or indexer holding latlat.ini also makes the
 // swap fail with "access denied", and that passes. Write-protected media (Windows error 19) counts as no permission.
 pub(crate) fn ini_out(r: &std::result::Result<(), (bool, std::io::Error)>) -> IniOut {
     match r {
@@ -192,9 +192,9 @@ pub(crate) fn ini_out(r: &std::result::Result<(), (bool, std::io::Error)>) -> In
 // read-only); each kind at most once a run, shown by ini_nag_tick when nothing else is on the line.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum IniWarn {
-    Denied, // no permission to write next to grids.exe
+    Denied, // no permission to write next to latlat.exe
     Failed, // writes keep failing for another reason
-    Temp,   // grids.exe runs from the temp folder (opened inside a ZIP)
+    Temp,   // latlat.exe runs from the temp folder (opened inside a ZIP)
 }
 
 impl IniWarn {
@@ -242,7 +242,7 @@ impl IniNag {
     }
 }
 
-// The warning's words: what to do first, then why; `dir` (grids.exe's folder) cut to 80 characters like fail_text.
+// The warning's words: what to do first, then why; `dir` (latlat.exe's folder) cut to 80 characters like fail_text.
 pub(crate) fn ini_warning(w: IniWarn, dir: &str, ko: bool) -> String {
     let dir = if dir.chars().count() > 80 { dir.chars().take(79).chain(['…']).collect() } else { dir.to_string() };
     let (en, k) = ini_warning_pair(w);
@@ -252,12 +252,12 @@ pub(crate) fn ini_warning(w: IniWarn, dir: &str, ko: bool) -> String {
 fn ini_warning_pair(w: IniWarn) -> (&'static str, &'static str) {
     match w {
         IniWarn::Denied => (
-            "Settings won't be kept: move grids.exe to a folder you can write to (no permission to write in {dir})",
-            "설정이 남지 않음: grids.exe를 쓰기 권한이 있는 내 폴더로 옮기세요({dir}에 쓸 권한 없음)",
+            "Settings won't be kept: move latlat.exe to a folder you can write to (no permission to write in {dir})",
+            "설정이 남지 않음: latlat.exe를 쓰기 권한이 있는 내 폴더로 옮기세요({dir}에 쓸 권한 없음)",
         ),
         IniWarn::Failed => ("Couldn't save settings in {dir} · still trying", "{dir}에 설정을 저장하지 못함 · 계속 다시 시도 중"),
         IniWarn::Temp => (
-            "Extract Grids to a folder first: it runs from a temporary folder (opened inside a ZIP?) and settings go when that is cleaned up",
+            "Extract LatLat to a folder first: it runs from a temporary folder (opened inside a ZIP?) and settings go when that is cleaned up",
             "먼저 폴더에 압축을 푸세요: 임시 폴더에서 실행 중(ZIP 안에서 열었나요?)이라 정리되면 설정이 사라짐",
         ),
     }
@@ -270,7 +270,7 @@ pub(crate) fn path_under(dir: &str, root: &str) -> bool {
     !r.is_empty() && (d == r || d.strip_prefix(&r).is_some_and(|rest| rest.starts_with('\\')))
 }
 
-// grids.exe runs from under the temp folder (a ZIP opened in Explorer or 7-Zip unpacks it there). Both sides
+// latlat.exe runs from under the temp folder (a ZIP opened in Explorer or 7-Zip unpacks it there). Both sides
 // in full long names first (TEMP may be C:\Users\RUNNER~1\…); not known for sure: no warning.
 pub(crate) fn exe_in_temp() -> bool {
     let long = |p: &Path| std::fs::canonicalize(p).ok().map(|c| {
@@ -283,7 +283,7 @@ pub(crate) fn exe_in_temp() -> bool {
 }
 
 // Every status tick: a warning waiting shows for 20 seconds (read out like any note) once the getting started tour
-// is closed, no other note is up or waiting and Grids is in front (not just unminimized behind another app, where
+// is closed, no other note is up or waiting and LatLat is in front (not just unminimized behind another app, where
 // nobody would see it before it goes, and it is not shown again this run). Outside app(): update_status follows.
 pub(crate) unsafe fn ini_nag_tick() {
     if app(|a| a.ini_nag.wait == 0)
@@ -308,7 +308,7 @@ pub(crate) unsafe fn ini_nag_tick() {
     });
 }
 
-// What a write did: kept, or on failure the old grids.ini stays and autosave tries again in 5 seconds.
+// What a write did: kept, or on failure the old latlat.ini stays and autosave tries again in 5 seconds.
 // `warn`: autosave's own results also feed the status line warning (not the last save: the window is going).
 unsafe fn ini_result(ini: Option<String>, out: IniOut, warn: bool) {
     let ok = out == IniOut::Saved;
@@ -344,7 +344,7 @@ pub(crate) unsafe fn save_session() {
     ini_result(Some(ini), out, false);
 }
 
-// Runs right after check_dirty (which saved the views): writes grids.ini whenever its text changes, so a restart,
+// Runs right after check_dirty (which saved the views): writes latlat.ini whenever its text changes, so a restart,
 // sign-out or crash loses nothing. Not mid-drag or mid-resize.
 pub(crate) unsafe fn autosave() {
     let w = ini_writer();
@@ -407,9 +407,9 @@ pub(crate) unsafe fn save_session_as() -> Result<()> {
     let dir = sessions_dir();
     _ = std::fs::create_dir_all(&dir);
     let dlg: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
-    let kind = HSTRING::from(tr("Grids session (*.grids)", "Grids 세션 (*.grids)"));
-    dlg.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(kind.as_ptr()), pszSpec: w!("*.grids") }])?;
-    dlg.SetDefaultExtension(w!("grids"))?;
+    let kind = HSTRING::from(tr("LatLat session (*.latlat)", "LatLat 세션 (*.latlat)"));
+    dlg.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(kind.as_ptr()), pszSpec: w!("*.latlat") }])?;
+    dlg.SetDefaultExtension(w!("latlat"))?;
     dlg.SetTitle(&HSTRING::from(tr("Save session", "세션 저장")))?;
     if let Ok(f) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(dir.to_string_lossy().as_ref()), None) {
         dlg.SetFolder(&f)?;
@@ -526,7 +526,7 @@ pub(crate) unsafe fn open_queued(posted: bool) {
 
 // Paths from the command line or a second instance: a session file loads, folders fill panes from the active one on.
 pub(crate) unsafe fn open_args(mut args: Vec<String>) {
-    let folders = take_folder_flag(&mut args); // a jump-list folder link or Explorer's "Open in Grids"
+    let folders = take_folder_flag(&mut args); // a jump-list folder link or Explorer's "Open in LatLat"
     if let Some(f) = session_arg(&args).filter(|_| !folders) {
         app(|x| (x.late.clear(), x.menu_burst = None)); // another session's folders now
         return load_session_file(Path::new(f));
@@ -545,7 +545,7 @@ pub(crate) unsafe fn open_args(mut args: Vec<String>) {
         }
         return focus_view(a);
     }
-    // Explorer starts Grids once per selected folder: a start right after the last one goes on in the next pane
+    // Explorer starts LatLat once per selected folder: a start right after the last one goes on in the next pane
     let prev = app(|x| x.menu_burst);
     let (start, take, next) = burst_plan(prev, Instant::now(), a, n, args.len());
     let placed: Vec<usize> = (0..take).map(|k| (start + k) % n).collect();
@@ -570,7 +570,7 @@ pub(crate) unsafe fn open_args(mut args: Vec<String>) {
     }
 }
 
-/// Folders handed over one start at a time by a multi-folder "Open in Grids" (runtime only).
+/// Folders handed over one start at a time by a multi-folder "Open in LatLat" (runtime only).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Burst {
     pub(crate) at: Instant,     // when the last of them was placed
@@ -687,7 +687,7 @@ pub(crate) unsafe fn running_instance() -> Option<HWND> {
     let me = std::env::current_exe().ok()?.to_string_lossy().to_lowercase();
     let mut h = None;
     loop {
-        let w = FindWindowExW(None, h, w!("GridsMain"), PCWSTR::null()).ok()?;
+        let w = FindWindowExW(None, h, w!("LatLatMain"), PCWSTR::null()).ok()?;
         h = Some(w);
         let mut pid = 0;
         GetWindowThreadProcessId(w, Some(&mut pid));
@@ -702,12 +702,12 @@ pub(crate) unsafe fn running_instance() -> Option<HWND> {
 }
 
 // Start lock: two starts at once (several .grids files opened together, a double click on the taskbar)
-// would both find no window and open two Grids that overwrite each other's grids.ini. One start at a time:
+// would both find no window and open two LatLat that overwrite each other's latlat.ini. One start at a time:
 // the next one checks for a window only after this one has its panes and its message loop.
 // Per exe path, like running_instance; FNV-1a of the lowercase path, as a name may hold no '\'.
 pub(crate) fn start_lock_name(exe: &str) -> String {
     let h = exe.to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
-    format!("Local\\Grids.Start.{h:016x}")
+    format!("Local\\LatLat.Start.{h:016x}")
 }
 
 #[derive(Debug, PartialEq)]
@@ -731,7 +731,7 @@ pub(crate) struct StartLock(Option<HANDLE>);
 impl StartLock {
     // Waits up to 10 s. None = another start still holds it (slow start, a dialog): the caller tells and quits,
     // as going on would open a second window. A lock that cannot be opened or waited on (a name an elevated
-    // Grids owns) starts as before, unlocked.
+    // LatLat owns) starts as before, unlocked.
     pub(crate) unsafe fn take() -> Option<StartLock> {
         let Ok(exe) = std::env::current_exe() else { return Some(StartLock(None)) };
         let name = HSTRING::from(start_lock_name(&exe.to_string_lossy()));
@@ -816,10 +816,10 @@ pub(crate) unsafe fn check_dirty() {
 
 pub(crate) const TICK_FAST: u32 = 300; // ms, TIMER_STATUS while the window is shown
 pub(crate) const TICK_SLOW: u32 = 5000; // ms, while minimized (or hidden in the notification area)
-const IDLE_EVERY: u32 = 7; // behind another app: the views and grids.ini every 7th tick (about 2 seconds)
+const IDLE_EVERY: u32 = 7; // behind another app: the views and latlat.ini every 7th tick (about 2 seconds)
 
 /// What one TIMER_STATUS tick runs. `status`: ev_watch + update_status, `views`: check_dirty (every pane's
-/// columns and view mode), `save`: autosave (grids.ini, jump list), `ms`: the interval from here on.
+/// columns and view mode), `save`: autosave (latlat.ini, jump list), `ms`: the interval from here on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TickPlan {
     pub(crate) status: bool,
@@ -829,9 +829,9 @@ pub(crate) struct TickPlan {
 }
 
 /// Like a browser slowing a background tab's timers. `iconic`: minimized (wins over `active`, which a taskbar
-/// restore reports while still minimized); `active`: one of Grids' own windows is in front; `slow`: the timer runs
+/// restore reports while still minimized); `active`: one of LatLat' own windows is in front; `slow`: the timer runs
 /// at TICK_SLOW now. In front: everything, every tick. Shown behind another app: the status line every tick, the
-/// views and grids.ini every IDLE_EVERY-th (a Ctrl+wheel over the inactive window still counts). Minimized: nothing
+/// views and latlat.ini every IDLE_EVERY-th (a Ctrl+wheel over the inactive window still counts). Minimized: nothing
 /// on screen can change, so only autosave (a folder renamed elsewhere, a failed write's retry), every 5 seconds;
 /// the first minimized tick still reads the views, for a column changed just before minimizing.
 pub(crate) fn tick_plan(iconic: bool, active: bool, tick_no: u32, slow: bool) -> TickPlan {
@@ -902,7 +902,7 @@ mod tests {
     }
 
     fn ini_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("grids-iniw-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("latlat-iniw-{name}-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -910,19 +910,19 @@ mod tests {
 
     #[test]
     fn unread_session_notes() {
-        let p = Path::new(r"C:\Grids\sessions\업무.grids");
+        let p = Path::new(r"C:\LatLat\sessions\업무.grids");
         assert_eq!(session_unread_note(false, p, true), "Session \"업무\" not found — it was renamed or deleted");
         assert_eq!(session_unread_note(true, p, true), "찾을 수 없는 세션: \"업무\" — 이름이 바뀌었거나 지워짐");
         assert_eq!(session_unread_note(false, p, false), "Couldn't open session file: 업무.grids");
         assert_eq!(session_unread_note(true, p, false), "세션 파일을 열지 못했습니다: 업무.grids");
-        let gone = std::fs::read_to_string(std::env::temp_dir().join("grids-no-such-session.grids")).unwrap_err();
+        let gone = std::fs::read_to_string(std::env::temp_dir().join("latlat-no-such-session.grids")).unwrap_err();
         assert!(not_found(&gone));
     }
 
     #[test]
     fn only_the_newest_waiting_text_is_written() {
         let dir = ini_dir("newest");
-        let w = IniWriter::new(dir.join("grids.ini"));
+        let w = IniWriter::new(dir.join("latlat.ini"));
         let ns: Vec<u64> = ["a=1\n", "a=2\n", "a=3\n"].iter().map(|t| w.push(t.to_string()).unwrap()).collect();
         assert!(ns.windows(2).all(|p| p[0] < p[1])); // numbers only go up
         let (n, text) = w.wait_job();
@@ -931,7 +931,7 @@ mod tests {
         w.write_job(n, text);
         assert_eq!(w.take_done(), Some((n, IniOut::Saved)));
         assert_eq!(w.take_done(), None);
-        assert_eq!(std::fs::read_to_string(dir.join("grids.ini")).unwrap(), "a=3\n");
+        assert_eq!(std::fs::read_to_string(dir.join("latlat.ini")).unwrap(), "a=3\n");
         assert!(w.push("a=4\n".into()).unwrap() > n);
         _ = std::fs::remove_dir_all(&dir);
     }
@@ -939,11 +939,11 @@ mod tests {
     #[test]
     fn last_save_drops_waiting_and_beats_an_older_write() {
         let dir = ini_dir("last");
-        let ini = dir.join("grids.ini");
+        let ini = dir.join("latlat.ini");
         let w = IniWriter::new(ini.clone());
         let n = w.push("old=1\n".into()).unwrap();
         let job = w.wait_job(); // the worker took it but has not written yet
-        w.push("mid=1\n".into()).unwrap(); // still waiting when Grids closes
+        w.push("mid=1\n".into()).unwrap(); // still waiting when LatLat closes
         assert_eq!(w.write_now("last=1\n", true), IniOut::Saved);
         let (gone, seq) = {
             let q = lock(&w.q);
@@ -954,7 +954,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&ini).unwrap(), "last=1\n");
         assert_eq!(w.take_done(), None);
         assert_eq!(w.push("after=1\n".into()), None); // closed: nothing more handed in
-        // the same text again with no worker write waited for: written anyway (grids.ini was removed outside)
+        // the same text again with no worker write waited for: written anyway (latlat.ini was removed outside)
         std::fs::remove_file(&ini).unwrap();
         assert_eq!(w.write_now("last=1\n", true), IniOut::Saved);
         assert_eq!(std::fs::read_to_string(&ini).unwrap(), "last=1\n");
@@ -964,13 +964,13 @@ mod tests {
     #[test]
     fn a_failed_write_is_handed_in_again() {
         let dir = ini_dir("fail");
-        let ini = dir.join("grids.ini");
+        let ini = dir.join("latlat.ini");
         std::fs::create_dir(&ini).unwrap(); // cannot be replaced
         let w = IniWriter::new(ini.clone());
         let n = w.push("a=1\n".into()).unwrap();
         let (m, text) = w.wait_job();
         w.write_job(m, text);
-        assert_eq!(w.take_done(), Some((n, IniOut::Failed))); // grids.ini.tmp was made: not a permission problem
+        assert_eq!(w.take_done(), Some((n, IniOut::Failed))); // latlat.ini.tmp was made: not a permission problem
         assert_eq!(w.write_now("a=1\n", true), IniOut::Failed);
         assert!(w.push("a=1\n".into()).is_some()); // a failed last save does not close: autosave tries again
         let (mut queued, mut saved) = ("a=1\n".to_string(), "a=0\n".to_string());
@@ -979,14 +979,14 @@ mod tests {
         queued = "a=1\n".into();
         note_write(&mut queued, &mut saved, true);
         assert_eq!((queued.as_str(), saved.as_str()), ("a=1\n", "a=1\n"));
-        assert!(!dir.join("grids.ini.tmp").exists());
+        assert!(!dir.join("latlat.ini.tmp").exists());
         _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn hundred_quick_texts_then_close_leave_the_last() {
         let dir = ini_dir("hundred");
-        let ini = dir.join("grids.ini");
+        let ini = dir.join("latlat.ini");
         let w: &'static IniWriter = Box::leak(Box::new(IniWriter::new(ini.clone())));
         assert!(w.start() && w.start()); // one worker, started once
         for k in 0..100 {
@@ -995,7 +995,7 @@ mod tests {
         assert_eq!(w.write_now("k=final\n", true), IniOut::Saved);
         std::thread::sleep(Duration::from_millis(50)); // a late worker write would land here
         assert_eq!(std::fs::read_to_string(&ini).unwrap(), "k=final\n");
-        assert!(!dir.join("grids.ini.tmp").exists());
+        assert!(!dir.join("latlat.ini.tmp").exists());
         _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1006,7 +1006,7 @@ mod tests {
         assert_eq!(ini_out(&Ok(())), IniOut::Saved);
         assert_eq!(r(true, Error::from(ErrorKind::PermissionDenied)), IniOut::Denied);
         assert_eq!(r(true, Error::from_raw_os_error(19)), IniOut::Denied); // write-protected media
-        // grids.ini held by a scanner while it is swapped in: also "access denied", but not the folder's fault
+        // latlat.ini held by a scanner while it is swapped in: also "access denied", but not the folder's fault
         assert_eq!(r(false, Error::from(ErrorKind::PermissionDenied)), IniOut::Failed);
         assert_eq!(r(true, Error::from(ErrorKind::NotFound)), IniOut::Failed);
         assert_eq!(r(false, Error::other("disk full")), IniOut::Failed);
@@ -1051,19 +1051,19 @@ mod tests {
     #[test]
     fn temp_folder_is_whole_names_any_case() {
         let t = r"C:\Users\Kim\AppData\Local\Temp";
-        assert!(path_under(r"C:\Users\Kim\AppData\Local\Temp\Temp1_grids.zip", t));
+        assert!(path_under(r"C:\Users\Kim\AppData\Local\Temp\Temp1_latlat.zip", t));
         assert!(path_under(r"c:\users\kim\appdata\local\temp\7zO1234\", &format!("{t}\\")));
         assert!(path_under(t, t));
         assert!(path_under(r"C:/Users/Kim/AppData/Local/Temp/x", t));
         assert!(!path_under(r"C:\Users\Kim\AppData\Local\Temp2\grids", t));
-        assert!(!path_under(r"C:\Users\Kim\Documents\Grids", t));
-        assert!(!path_under(r"C:\Program Files\Grids", t));
-        assert!(!path_under(r"C:\Grids", ""));
+        assert!(!path_under(r"C:\Users\Kim\Documents\LatLat", t));
+        assert!(!path_under(r"C:\Program Files\LatLat", t));
+        assert!(!path_under(r"C:\LatLat", ""));
     }
 
     #[test]
     fn warning_words_pair_up() {
-        let dir = r"C:\Program Files\Grids";
+        let dir = r"C:\Program Files\LatLat";
         for w in [IniWarn::Denied, IniWarn::Failed, IniWarn::Temp] {
             let (en, ko) = ini_warning_pair(w);
             assert_eq!(en.contains("{dir}"), ko.contains("{dir}"), "{w:?}");
@@ -1074,9 +1074,9 @@ mod tests {
         }
         assert_eq!(
             ini_warning(IniWarn::Denied, dir, false),
-            r"Settings won't be kept: move grids.exe to a folder you can write to (no permission to write in C:\Program Files\Grids)"
+            r"Settings won't be kept: move latlat.exe to a folder you can write to (no permission to write in C:\Program Files\LatLat)"
         );
-        assert_eq!(ini_warning(IniWarn::Denied, dir, true), r"설정이 남지 않음: grids.exe를 쓰기 권한이 있는 내 폴더로 옮기세요(C:\Program Files\Grids에 쓸 권한 없음)");
+        assert_eq!(ini_warning(IniWarn::Denied, dir, true), r"설정이 남지 않음: latlat.exe를 쓰기 권한이 있는 내 폴더로 옮기세요(C:\Program Files\LatLat에 쓸 권한 없음)");
         let long = format!(r"D:\{}", "가".repeat(100));
         let s = ini_warning(IniWarn::Failed, &long, true);
         assert!(s.contains('…') && !s.contains(&long));
@@ -1101,10 +1101,10 @@ mod tests {
 
     #[test]
     fn minimized_saves_only_and_slows_down() {
-        // first tick after minimizing (timer still fast): the views once more, then grids.ini only
+        // first tick after minimizing (timer still fast): the views once more, then latlat.ini only
         assert_eq!(tick_plan(true, false, 3, false), TickPlan { status: false, views: true, save: true, ms: TICK_SLOW });
         assert_eq!(tick_plan(true, false, 4, true), TickPlan { status: false, views: false, save: true, ms: TICK_SLOW });
-        // a taskbar restore activates Grids before the window leaves the minimized state
+        // a taskbar restore activates LatLat before the window leaves the minimized state
         assert_eq!(tick_plan(true, true, 5, true).ms, TICK_SLOW);
     }
 

@@ -100,7 +100,7 @@ pub(crate) fn normal_to_monitor(saved: RECT, from: MonArea, to: MonArea) -> RECT
     placed_rect(to_monitor(screen, from.work, to.work, from.dpi, to.dpi), to.mon, to.work)
 }
 
-// ---------- window place per monitor setup (grids.ini win_at=) ----------
+// ---------- window place per monitor setup (latlat.ini win_at=) ----------
 
 /// Monitor setups remembered, newest first; one pushed out falls back to win=.
 pub(crate) const WIN_PLACES: usize = 4;
@@ -140,6 +140,7 @@ pub(crate) enum Hit {
     Side,
     Col(usize),        // boundary after column k
     Row(usize, usize), // (column, boundary after row k in it)
+    Tree(u32, u8, layout_tree::Axis), // split-tree path, depth and axis
 }
 
 // Main window: toolbar on top, status line at the bottom, plates (sidebar + grid) in between.
@@ -156,6 +157,9 @@ pub(crate) struct Geo {
     pub(crate) gx: i32,   // grid left
     pub(crate) xs: Vec<(i32, i32)>,
     pub(crate) ys: Vec<Vec<(i32, i32)>>, // per column
+    pub(crate) tree_panes: Vec<(u8, layout_tree::PixelRect)>,
+    pub(crate) tree_splits: Vec<layout_tree::SplitRect>,
+    pub(crate) freeform: bool,
     pub(crate) zoom: bool, // one pane fills the grid: no splitters
 }
 
@@ -179,9 +183,25 @@ pub(crate) fn geo(a: &App) -> Geo {
     let bot = (rc.bottom - status_h).max(top);
     let side = a.s.side.clamp(s(120), (rc.right - 2 * pad - gap - s(240)).max(s(120)));
     let gx = if a.s.tree { pad + side + gap } else { pad };
+    let tree_layout = a.s.layout_tree.as_ref()
+        .filter(|tree| tree.validate() && tree.pane_count() == a.s.panes())
+        .and_then(|tree| tree.pixel_layout(
+            (rc.right - pad - gx).max(0),
+            (bot - top).max(0),
+            gap,
+            s(60),
+            s(60),
+        ));
+    let (tree_panes, tree_splits, freeform) = match tree_layout {
+        Some((panes, splits)) => (panes, splits, true),
+        None => (Vec::new(), Vec::new(), false),
+    };
     Geo {
         xs: cells(gx, rc.right - pad - gx, &a.s.colr, gap),
         ys: a.s.rowr.iter().map(|r| cells(top, bot - top, r, gap)).collect(),
+        tree_panes,
+        tree_splits,
+        freeform,
         w: rc.right,
         h: rc.bottom,
         top,
@@ -265,6 +285,16 @@ pub(crate) fn remap(old: &[usize], new: &[usize], home: &Homes) -> ([usize; MAXP
 }
 
 pub(crate) fn cell_rect(g: &Geo, h: &[usize], i: usize) -> RECT {
+    if g.freeform {
+        if let Some((_, r)) = g.tree_panes.iter().find(|(slot, _)| *slot as usize == i) {
+            return RECT {
+                left: g.gx + r.left,
+                top: g.top + r.top,
+                right: g.gx + r.right,
+                bottom: g.top + r.bottom,
+            };
+        }
+    }
     let (c, r) = slot(h, i);
     let ((x0, x1), (y0, y1)) = (g.xs[c], g.ys[c][r]);
     RECT { left: x0, top: y0, right: x1, bottom: y1 }
@@ -277,6 +307,7 @@ pub(crate) struct PaneGeo {
     pub(crate) num: RECT,      // pane number (Ctrl+N); zero width when the pane is too narrow
     pub(crate) btn: [RECT; 4], // back, forward, up, open-in
     pub(crate) addr: RECT,
+    pub(crate) refresh: RECT, // Refresh (F5), inside the address pill's trailing edge
     pub(crate) filt: RECT,
     pub(crate) fav: RECT,
     pub(crate) tabs: RECT, // tab strip between the bar and the list; empty while tabs are off
@@ -298,7 +329,7 @@ pub(crate) fn pane_geo(w: i32, h: i32, dpi: i32) -> PaneGeo {
 // pane_geo with the text growth, the tab strip and the focused field given rather than read: the bar and its pills
 // and buttons are `grow` px taller (widths stay; the vertical inset is the same), the tab strip too.
 // A narrow bar folds the way a browser toolbar or VS Code's command bar does, so nothing overlaps or thins to a thread:
-// the filter to its icon, then forward, ⇄, ★, back go (their keys still work), then the address. What stays keeps
+// the filter to its icon, then forward, ⇄, Refresh, ★, back go (their keys still work), then the address. What stays keeps
 // its shape; what goes is zero wide in its place (menus still open from there). From s(272) on, nothing folds.
 pub(crate) fn pane_geo_at(w: i32, h: i32, dpi: i32, grow: i32, tabs: bool, wide: Wide) -> PaneGeo {
     let s = |v: i32| v * dpi / 96;
@@ -307,38 +338,49 @@ pub(crate) fn pane_geo_at(w: i32, h: i32, dpi: i32, grow: i32, tabs: bool, wide:
     let y = (bar - bh) / 2;
     let r = |x: i32, wd: i32| RECT { left: x, top: y, right: x + wd.max(0), bottom: y + bh };
     let fw0 = s(150).min((w - 2 * pad - 5 * b) / 3).max(0);
-    // pane number at the far left, only while the address edit (pill minus its s(8)/s(6) insets) keeps s(32) on
-    // the unfolded bar: it shows from the same width as before folding came in
-    let open0 = w - pad - b - gap - fw0 - gap - b;
+    // Show the pane number only when the full filter pill and address field can both stay useful.
+    // Reserving the minimum pill width here prevents the number from appearing at a width where it
+    // would immediately force another toolbar button to fold away.
+    let fw_reserve = fw0.max(s(48));
     let nw = s(18);
-    let nw = if open0 - s(4) - (pad + 3 * b + s(4) + nw) >= s(8) + s(6) + s(32) { nw } else { 0 };
+    let nw = if w - 2 * pad - 6 * b - 3 * gap - 2 * s(4) - fw_reserve - nw >= s(48) { nw } else { 0 };
     let x = pad + nw;
     let fw = if fw0 >= s(48) { fw0 } else { b }; // the filter folds to its icon slot (search icon / filter badge)
-    // the bar with the first k of forward, ⇄, ★, back gone: (back, forward, up, ⇄, filter, ★, address left, right)
+    // Narrow panes fold in this order: forward, ⇄, Refresh, ★, back. Up and the filter icon remain.
     let lay = |k: usize| {
         let on = |n: usize, wd: i32| if k > n { 0 } else { wd };
-        let back = r(x, on(3, b));
+        let back = r(x, on(4, b));
         let fwd = r(back.right, on(0, b));
         let up = r(fwd.right, b);
-        let fav = if k > 2 { r(w - pad, 0) } else { r(w - pad - b, b) };
-        let filt = r(if k > 2 { w - pad - fw } else { fav.left - gap - fw }, fw);
+        let fav = if k > 3 { r(w - pad, 0) } else { r(w - pad - b, b) };
+        let filt = r(if k > 3 { w - pad - fw } else { fav.left - gap - fw }, fw);
         let open = if k > 1 { r(filt.left - gap, 0) } else { r(filt.left - gap - b, b) };
-        let end = if k > 1 { filt.left } else { open.left } - s(4);
-        (back, fwd, up, open, filt, fav, up.right + s(4), end)
+        let refresh = if k > 2 {
+            r(filt.left - gap - b, 0)
+        } else if k > 1 {
+            r(filt.left - gap - b, b)
+        } else {
+            r(open.left - gap - b, b)
+        };
+        let end = if k > 2 { filt.left - s(4) } else { refresh.right + s(2) };
+        (back, fwd, up, open, refresh, filt, fav, up.right + s(4), end)
     };
-    let k = (0..4).find(|&k| lay(k).7 - lay(k).6 >= s(48)).unwrap_or(4);
-    let (back, fwd, mut up, mut open, mut filt, mut fav, ax, end) = lay(k);
-    // the address goes under s(24); then, below any real pane, the filter icon and up if they no longer fit
-    let mut addr = if end - ax >= s(24) { r(ax, end - ax) } else { r(ax.min(filt.left), 0) };
+    let k = (0..6).find(|&k| lay(k).8 - lay(k).7 >= s(48)).unwrap_or(6);
+    let (back, fwd, mut up, mut open, mut refresh, mut filt, mut fav, ax, _) = lay(k);
     if filt.left < up.right {
         filt = r(w - pad, 0);
     }
     if up.right > w - pad {
         up = r(up.left, 0);
     }
-    // a focused folded field spreads from the buttons on the left to the end (if that leaves a pill of its kind);
-    // what it covers goes for the while. Back, forward and up never move with the focus, so a click on one still
-    // lands as the edit loses focus
+    if refresh.left < up.right {
+        refresh = r(refresh.left, 0);
+    }
+    // Refresh occupies the trailing 24 px of the address pill. If folded, the pill may use that space.
+    let end = if refresh.right > refresh.left { refresh.right + s(2) } else { filt.left - s(4) };
+    // the address goes under s(24); then the filter icon and up if they no longer fit below a real pane
+    let mut addr = if end - ax >= s(24) { r(ax, end - ax) } else { r(ax.min(filt.left), 0) };
+    // A focused folded field spreads over the Refresh / ⇄ / ★ slots; the controls it covers hide for the while.
     let span = r(up.right + s(4), w - pad - up.right - s(4));
     let spread = match wide {
         Wide::Addr => (k > 0 || addr.right == addr.left) && span.right - span.left >= s(24),
@@ -347,12 +389,13 @@ pub(crate) fn pane_geo_at(w: i32, h: i32, dpi: i32, grow: i32, tabs: bool, wide:
     };
     if spread {
         (addr, filt) = if wide == Wide::Addr { (span, r(span.right, 0)) } else { (r(span.left, 0), span) };
-        (open, fav) = (r(open.left.max(span.left), 0), r(fav.left.max(span.left), 0));
+        (open, refresh, fav) = (r(open.left.max(span.left), 0), r(refresh.left.max(span.left), 0), r(fav.left.max(span.left), 0));
     }
     PaneGeo {
         num: r(pad, nw),
         btn: [back, fwd, up, open],
         addr,
+        refresh,
         filt,
         fav,
         tabs: RECT { left: s(2), top: bar, right: w - s(2), bottom: bar + strip },
@@ -434,11 +477,25 @@ pub(crate) fn gap_line(g: &Geo, d: Hit, t: i32) -> Option<RECT> {
             g.xs.get(k + 1)?;
             Some(vbar(g.xs[k].1 + g.gap / 2))
         }
-        Hit::Row(c, k) if !g.zoom => {
+        Hit::Row(c, k) if !g.zoom && !g.freeform => {
             let (x0, x1) = *g.xs.get(c)?;
             g.ys.get(c)?.get(k + 1)?;
             let y = g.ys[c][k].1 + g.gap / 2;
             Some(RECT { left: x0, top: y - t / 2, right: x1, bottom: y - t / 2 + t })
+        }
+        Hit::Tree(path, depth, axis) if !g.zoom && g.freeform => {
+            let split = g.tree_splits.iter().find(|s| s.path == path && s.depth == depth && s.axis == axis)?;
+            let d = split.divider;
+            match axis {
+                layout_tree::Axis::Vertical => {
+                    let x = g.gx + d.left + (d.right - d.left) / 2;
+                    Some(RECT { left: x - t / 2, top: g.top + d.top, right: x - t / 2 + t, bottom: g.top + d.bottom })
+                }
+                layout_tree::Axis::Horizontal => {
+                    let y = g.top + d.top + (d.bottom - d.top) / 2;
+                    Some(RECT { left: g.gx + d.left, top: y - t / 2, right: g.gx + d.right, bottom: y - t / 2 + t })
+                }
+            }
         }
         _ => None,
     }
@@ -454,6 +511,12 @@ pub(crate) fn hit(g: &Geo, x: i32, y: i32) -> Option<Hit> {
     if x < g.gx || g.zoom {
         return None;
     }
+    if g.freeform {
+        let (lx, ly) = (x - g.gx, y - g.top);
+        return g.tree_splits.iter().find(|s| {
+            lx >= s.divider.left && lx < s.divider.right && ly >= s.divider.top && ly < s.divider.bottom
+        }).map(|s| Hit::Tree(s.path, s.depth, s.axis));
+    }
     let between = |v: &[(i32, i32)], p: i32| v.windows(2).position(|w| p >= w[0].1 && p < w[1].0);
     if let Some(k) = between(&g.xs, x) {
         return Some(Hit::Col(k));
@@ -463,9 +526,64 @@ pub(crate) fn hit(g: &Geo, x: i32, y: i32) -> Option<Hit> {
     between(&g.ys[c], y).map(|k| Hit::Row(c, k))
 }
 
+
+/// The split ratio at a pointer location, clamped so both child subtrees retain their recursive minimum sizes.
+pub(crate) fn tree_ratio_at(g: &Geo, hit: Hit, x: i32, y: i32) -> Option<u16> {
+    let Hit::Tree(path, depth, axis) = hit else { return None };
+    let split = g.tree_splits.iter().find(|s| s.path == path && s.depth == depth && s.axis == axis)?;
+    let (start, length, pointer, min_first, min_second) = match axis {
+        layout_tree::Axis::Vertical => (
+            split.parent.left,
+            split.parent.right - split.parent.left,
+            x - g.gx,
+            split.min_first,
+            split.min_second,
+        ),
+        layout_tree::Axis::Horizontal => (
+            split.parent.top,
+            split.parent.bottom - split.parent.top,
+            y - g.top,
+            split.min_first,
+            split.min_second,
+        ),
+    };
+    let available = length - g.gap;
+    if available <= 0 || available < min_first.saturating_add(min_second) {
+        return None;
+    }
+    // The split line is the centre of the gap; convert the pointer to the first child's content size.
+    let first = (pointer - start - g.gap / 2).clamp(min_first, available - min_second);
+    Some(((first as i64 * 10_000 + available as i64 / 2) / available as i64).clamp(1, 9_999) as u16)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freeform_splitters_hit_and_track_their_own_subtree() {
+        let mut tree = layout_tree::LayoutTree::single(0).unwrap();
+        tree.split_leaf(0, 1, layout_tree::Axis::Vertical, 5_000).unwrap();
+        tree.split_leaf(1, 2, layout_tree::Axis::Horizontal, 4_000).unwrap();
+        let (tree_panes, tree_splits) = tree.pixel_layout(772, 540, 8, 60, 60).unwrap();
+        let g = Geo {
+            w: 1_000, h: 600, top: 30, bot: 570, pad: 8, gap: 8, side: 200, tree: true, gx: 220,
+            xs: vec![(220, 992)], ys: vec![vec![(30, 570)]],
+            tree_panes, tree_splits, freeform: true, zoom: false,
+        };
+
+        let root = Hit::Tree(0, 0, layout_tree::Axis::Vertical);
+        let nested = Hit::Tree(1, 1, layout_tree::Axis::Horizontal);
+        assert_eq!(hit(&g, 220 + 382 + 4, 100), Some(root));
+        assert_eq!(hit(&g, 700, 30 + 212 + 4), Some(nested));
+        assert_eq!(hit(&g, 700, 100), None); // inside a pane, never a divider
+
+        let line = gap_line(&g, root, 3).unwrap();
+        assert_eq!((line.left, line.right, line.top, line.bottom), (220 + 382 + 3, 220 + 382 + 6, 30, 570));
+        let ratio = tree_ratio_at(&g, root, 220 + 458 + 4, 100).unwrap();
+        assert!((5_900..=6_100).contains(&ratio), "{ratio}");
+        assert!(tree_ratio_at(&g, nested, 700, 30 + 400).unwrap() > 7_000);
+    }
 
     fn rc(l: i32, t: i32, r: i32, b: i32) -> RECT {
         RECT { left: l, top: t, right: r, bottom: b }
@@ -584,6 +702,7 @@ mod tests {
         assert_eq!(pg.addr.bottom, 26);
         assert_eq!(pg.num, r(4, 4, 22, 26));
         assert_eq!(pg.btn[0], r(22, 4, 46, 26));
+        assert_eq!(pg.refresh, r(568, 4, 592, 26));
         assert_eq!(pg.fav, r(772, 4, 796, 26));
         assert_eq!(pg.tabs, r(2, 30, 798, 56));
         assert_eq!(pg.view, r(2, 56, 798, 398));
@@ -630,13 +749,16 @@ mod tests {
         let p = at(800, 96, Wide::No);
         let row = |p: &PaneGeo| [p.num, p.btn[0], p.btn[1], p.btn[2], p.addr, p.btn[3], p.filt, p.fav];
         let (t, b) = (4, 26);
-        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 590), (594, 618), (620, 770), (772, 796)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 594), (594, 618), (620, 770), (772, 796)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(p.refresh, r(568, t, 592, b));
         assert_eq!((p.tabs, p.view), (r(2, 30, 798, 56), r(2, 56, 798, 298)));
         let p = at(300, 96, Wide::No);
-        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 183), (187, 211), (213, 270), (272, 296)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 187), (187, 211), (213, 270), (272, 296)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(p.refresh, r(161, t, 185, b));
         let p = at(1200, 144, Wide::No);
         let (t, b) = (6, 39);
-        assert_eq!(row(&p), [(6, 33), (33, 69), (69, 105), (105, 141), (147, 885), (891, 927), (930, 1155), (1158, 1194)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(6, 33), (33, 69), (69, 105), (105, 141), (147, 891), (891, 927), (930, 1155), (1158, 1194)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(p.refresh, r(852, t, 888, b));
         assert_eq!((p.tabs, p.view), (r(3, 45, 1197, 84), r(3, 84, 1197, 297)));
 
         let on = |r: &RECT| r.right > r.left;
@@ -649,11 +771,14 @@ mod tests {
                     for wide in [Wide::No, Wide::Addr, Wide::Filt] {
                         let p = pane_geo_at(w, 300, dpi, grow, true, wide);
                         let ctx = format!("{w}@{dpi} grow {grow} {wide:?}");
-                        // what shows is inside the plate, in order and apart; whole buttons, real pills
+                        // visible bar elements are in order and apart; Refresh is intentionally inside the address pill.
                         let shown: Vec<RECT> = row(&p).into_iter().filter(on).collect();
                         assert!(shown.windows(2).all(|x| x[0].right <= x[1].left), "{ctx}");
                         assert!(shown.iter().all(|r| r.left >= 0 && r.right <= w), "{ctx}");
-                        assert!(p.btn.iter().chain([&p.fav]).all(|r| [0, s(24)].contains(&(r.right - r.left))), "{ctx}");
+                        if on(&p.refresh) {
+                            assert!(p.refresh.left >= p.addr.left && p.refresh.right <= p.addr.right && p.addr.right - p.refresh.right == s(2), "Refresh must sit inside the address pill: {ctx}");
+                        }
+                        assert!(p.btn.iter().chain([&p.refresh, &p.fav]).all(|r| [0, s(24)].contains(&(r.right - r.left))), "{ctx}");
                         let (aw, fw) = (p.addr.right - p.addr.left, p.filt.right - p.filt.left);
                         assert!(aw == 0 || aw >= s(24), "address {aw} {ctx}");
                         assert!(fw == 0 || fw == s(24) || fw >= s(48), "filter {fw} {ctx}");
@@ -661,7 +786,7 @@ mod tests {
                         assert_eq!((&p.btn[..3], p.num), (&no.btn[..3], no.num), "{ctx}");
                         if w >= s(272) {
                             assert_eq!((row(&p), fw >= s(48)), (row(&no), true), "nothing folds {ctx}");
-                            assert!(shown.len() == 8, "{ctx}");
+                            assert_eq!(shown.len(), if p.num.right > p.num.left { 8 } else { 7 }, "{ctx}");
                         }
                     }
                     // widening never hides what showed, nor folds the filter again
@@ -734,6 +859,9 @@ mod tests {
             w: 1000, h: 600, top: 34, bot: 576, pad: 8, gap: 8, side: 240, tree, gx: 256, zoom,
             xs: vec![(256, 620), (628, 992)],
             ys: vec![vec![(34, 300), (308, 576)], vec![(34, 576)]],
+            tree_panes: vec![],
+            tree_splits: vec![],
+            freeform: false,
         };
         let g = two(true, false);
         for d in [Hit::Side, Hit::Col(0), Hit::Row(0, 0)] {
