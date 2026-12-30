@@ -1493,9 +1493,7 @@ unsafe fn recent_files_menu(i: usize, h: HWND, x: i32, y: i32) {
     }
 }
 
-pub(crate) unsafe fn apply_filter(i: usize) {
-    let Some(f) = pane_ctl(i, ID_FILTER) else { return };
-    let spec = filter_spec(&text_of(f));
+unsafe fn set_native_filter(i: usize, spec: String) {
     let changed = FILTERS.lock().map(|mut fl| std::mem::replace(&mut fl[i], spec.clone()) != spec).unwrap_or(false);
     if let (true, Some(fv)) = (changed, view_of::<IFolderView2>(i)) {
         set_empty_text(&fv, &spec); // before the refresh, so an emptied list shows the new words
@@ -1505,6 +1503,56 @@ pub(crate) unsafe fn apply_filter(i: usize) {
     }
     if let (true, Some(pane)) = (changed, app(|a| a.panes[i].as_ref().map(|p| p.hwnd))) {
         _ = InvalidateRect(Some(pane), None, false); // filter badge on/off
+    }
+}
+
+// Current mode: the native Shell view filters only the entries in the folder being browsed.
+pub(crate) unsafe fn apply_filter(i: usize) {
+    let Some(f) = pane_ctl(i, ID_FILTER) else { return };
+    set_native_filter(i, filter_spec(&text_of(f)));
+}
+
+// Everything mode does not leave a stale native filter underneath its results overlay.
+pub(crate) unsafe fn clear_native_filter(i: usize) {
+    set_native_filter(i, String::new());
+}
+
+// The mode is app-wide; re-apply every pane's existing query at once. Everything has one inline result
+// surface, so only the pane whose menu was used gets that surface; all other panes are ready on next edit.
+pub(crate) unsafe fn set_filter_mode(i: usize, everything: bool) {
+    let changed = app(|a| {
+        if a.s.filter_everything == everything {
+            false
+        } else {
+            a.s.filter_everything = everything;
+            true
+        }
+    });
+    if !changed {
+        if let Some(edit) = pane_ctl(i, ID_FILTER) {
+            _ = SetFocus(Some(edit));
+        }
+        return;
+    }
+
+    ev_clear_inline_any();
+    let panes = app(|a| a.panes.iter().enumerate().filter_map(|(k, p)| p.as_ref().map(|p| (k, p.hwnd))).collect::<Vec<_>>());
+    for (k, pane) in panes {
+        _ = KillTimer(Some(pane), TIMER_FILTER);
+        if everything {
+            clear_native_filter(k);
+        } else {
+            apply_filter(k);
+        }
+    }
+
+    if everything {
+        if pane_ctl(i, ID_FILTER).is_some_and(|edit| !text_of(edit).trim().is_empty()) {
+            open_ev_from_filter(i);
+        }
+    }
+    if let Some(edit) = pane_ctl(i, ID_FILTER) {
+        _ = SetFocus(Some(edit));
     }
 }
 
@@ -1529,6 +1577,14 @@ pub(crate) unsafe fn kind_menu(i: usize) {
         same_type(&pwstr(it.GetDisplayName(SIGDN_PARENTRELATIVEPARSING).ok()?), dir)
     });
     let Ok(menu) = CreatePopupMenu() else { return };
+    // Keep the old native folder filter available beside the recursive Everything search.
+    if let Ok(modes) = CreatePopupMenu() {
+        let everything = app(|a| a.s.filter_everything);
+        _ = AppendMenuW(modes, MF_STRING | if everything { MF_CHECKED } else { MF_UNCHECKED }, 102, &HSTRING::from(tr("Everything mode", "Everything 모드")));
+        _ = AppendMenuW(modes, MF_STRING | if !everything { MF_CHECKED } else { MF_UNCHECKED }, 103, &HSTRING::from(tr("Current mode", "현재 폴더 모드")));
+        _ = AppendMenuW(menu, MF_POPUP | MF_STRING, modes.0 as usize, &HSTRING::from(tr("Filter mode", "필터 모드")));
+        _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+    }
     for (k, (en, ko, spec)) in FILE_KINDS.iter().enumerate() {
         let query = spec.replace(';', "|");
         let flags = if cur == query { MF_STRING | MF_CHECKED } else { MF_STRING };
@@ -1548,6 +1604,11 @@ pub(crate) unsafe fn kind_menu(i: usize) {
     _ = ClientToScreen(h, &mut at);
     let pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, at.x, at.y, None, h, None).0 as usize;
     _ = DestroyMenu(menu);
+    match pick {
+        102 => { set_filter_mode(i, true); return; }
+        103 => { set_filter_mode(i, false); return; }
+        _ => {}
+    }
     let spec = match pick {
         1..=6 => Some(FILE_KINDS[pick - 1].2.replace(';', "|")),
         100 => same,
@@ -1557,10 +1618,16 @@ pub(crate) unsafe fn kind_menu(i: usize) {
     if let Some(s) = spec {
         _ = SetWindowTextW(f, &HSTRING::from(s.as_str()));
         if s.trim().is_empty() {
+            apply_filter(i); // clear a Current-mode filter immediately, too
+            ev_clear_inline(i);
             focus_view(i);
         } else {
             _ = SetFocus(Some(f));
-            open_ev_from_filter(i);
+            if app(|a| a.s.filter_everything) {
+                open_ev_from_filter(i);
+            } else {
+                apply_filter(i);
+            }
         }
     } else {
         focus_view(i);
