@@ -36,6 +36,7 @@ git clone --depth 1 --branch "%BRANCH%" "%REPO_URL%" "%WORK%"
 if errorlevel 1 goto :failed
 
 git -C "%WORK%" fetch --tags --quiet
+if errorlevel 1 goto :failed
 git -C "%WORK%" show-ref --verify --quiet "refs/tags/%TAG%"
 if not errorlevel 1 (
   echo [ERROR] Tag %TAG% already exists. No files were changed and it was not overwritten.
@@ -43,7 +44,8 @@ if not errorlevel 1 (
 )
 
 echo Creating and pushing the release tag...
-git -C "%WORK%" tag -a "%TAG%" -m "LatLat %TAG%"
+rem Set tagger identity for this command only; do not change the user's global Git config.
+git -C "%WORK%" -c user.name="LatLat Release Bot" -c user.email="latlat-release@users.noreply.github.com" tag -a "%TAG%" -m "LatLat %TAG%"
 if errorlevel 1 goto :failed
 git -C "%WORK%" push origin "refs/tags/%TAG%"
 if errorlevel 1 goto :failed
@@ -58,7 +60,7 @@ goto :done
 :failed
 echo.
 echo [FAILED] GitHub release was not published.
-echo Check the message above, your Git login, and repository write permission.
+echo Check the message above. For push failures, also check your GitHub login and repository write permission.
 :done
 if defined WORK if exist "%WORK%" rmdir /s /q "%WORK%" >nul 2>&1
 echo.
