@@ -618,6 +618,7 @@ mod tests {
         main.push(ID_BIN as usize);
         main.extend((0..MAX_CLOUD).map(|k| ID_CLOUD as usize + k));
         main.extend(VIEW_TOP.iter().chain(&VIEW_END).map(|v| v.0));
+        main.extend(VIEW_FILTER_MODES.iter().map(|v| v.0));
         main.extend(VIEW_THEME_SETTINGS.iter().map(|v| v.0).filter(|&id| id != ID_TB_THEME as usize));
         main.extend(VIEW_THEME_PRESETS.iter().map(|v| v.0));
         main.push(ID_LANG);
@@ -3226,9 +3227,11 @@ mod tests {
     fn alt_menu_contains_only_the_requested_items() {
         let labels = |items: &[(usize, &'static str, &'static str)]| items.iter().map(|v| v.1).collect::<Vec<_>>();
         assert_eq!(labels(&VIEW_BUTTONS), ["Change layout…"]);
+        assert_eq!(labels(&VIEW_FILTER_MODES), ["Everything mode", "Current mode"]);
         assert_eq!(labels(&VIEW_TOP), [
             "Folder tree\tCtrl+Shift+E",
             "Tabs in panes",
+            "Filter mode",
             "Show hidden files\tCtrl+H",
             "Show file name extensions",
             "Double-click empty space: parent folder",
@@ -3264,6 +3267,16 @@ mod tests {
             .filter(|(doc, want, _)| !doc.contains(want.as_str()))
             .map(|(_, want, file)| format!("{file}: {want:?}"))
             .collect();
+        for (en, ko) in VIEW_FILTER_MODES.iter().map(|v| (v.1, v.2)) {
+            for (doc, want, file) in [
+                (md, format!("View > Filter mode > {}", name(en)), "README.md"),
+                (md_ko, format!("보기 > 필터 모드 > {}", name(ko)), "README.ko.md"),
+            ] {
+                if !doc.contains(want.as_str()) {
+                    missing.push(format!("{file}: {want:?}"));
+                }
+            }
+        }
         for (en, ko) in VIEW_THEME_SETTINGS.iter().chain(&VIEW_THEME_PRESETS).map(|v| (v.1, v.2)) {
             for (doc, want, file) in [
                 (md, format!("View > Colour theme > {}", name(en)), "README.md"),
