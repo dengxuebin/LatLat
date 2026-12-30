@@ -300,14 +300,14 @@ pub(crate) fn cell_rect(g: &Geo, h: &[usize], i: usize) -> RECT {
     RECT { left: x0, top: y0, right: x1, bottom: y1 }
 }
 
-// Inside a pane plate: icon buttons, address pill, ⇄, filter pill on top; the Explorer view below.
+// Inside a pane plate: navigation buttons, Refresh, address pill, open-in, filter and favourites; Explorer view below.
 // Whatever a narrow bar folds away is zero wide (see pane_geo_at).
 #[derive(PartialEq, Debug)]
 pub(crate) struct PaneGeo {
     pub(crate) num: RECT,      // pane number (Ctrl+N); zero width when the pane is too narrow
     pub(crate) btn: [RECT; 4], // back, forward, up, open-in
     pub(crate) addr: RECT,
-    pub(crate) refresh: RECT, // Refresh (F5), immediately after the address pill
+    pub(crate) refresh: RECT, // Refresh (F5), immediately after Up and before the address pill
     pub(crate) filt: RECT,
     pub(crate) fav: RECT,
     pub(crate) tabs: RECT, // tab strip between the bar and the list; empty while tabs are off
@@ -355,15 +355,11 @@ pub(crate) fn pane_geo_at(w: i32, h: i32, dpi: i32, grow: i32, tabs: bool, wide:
         let fav = if k > 3 { r(w - pad, 0) } else { r(w - pad - b, b) };
         let filt = r(if k > 3 { w - pad - fw } else { fav.left - gap - fw }, fw);
         let open = if k > 1 { r(filt.left - gap, 0) } else { r(filt.left - gap - b, b) };
-        let refresh = if k > 2 {
-            r(filt.left - gap - b, 0)
-        } else if k > 1 {
-            r(filt.left - gap - b, b)
-        } else {
-            r(open.left - gap - b, b)
-        };
-        let end = if k > 2 { filt.left } else { refresh.left } - s(4);
-        (back, fwd, up, open, refresh, filt, fav, up.right + s(4), end)
+        let refresh = r(up.right, on(2, b));
+        // Address follows Refresh; open-in stays on its right, before Filter.
+        let ax = refresh.right + s(4);
+        let end = if k > 1 { filt.left } else { open.left } - s(4);
+        (back, fwd, up, open, refresh, filt, fav, ax, end)
     };
     let k = (0..6).find(|&k| lay(k).8 - lay(k).7 >= s(48)).unwrap_or(6);
     let (back, fwd, mut up, mut open, mut refresh, mut filt, mut fav, ax, end) = lay(k);
@@ -374,9 +370,6 @@ pub(crate) fn pane_geo_at(w: i32, h: i32, dpi: i32, grow: i32, tabs: bool, wide:
     }
     if up.right > w - pad {
         up = r(up.left, 0);
-    }
-    if refresh.left < up.right {
-        refresh = r(refresh.left, 0);
     }
     // A focused folded field spreads over the Refresh / ⇄ / ★ slots; the controls it covers hide for the while.
     let span = r(up.right + s(4), w - pad - up.right - s(4));
@@ -700,7 +693,7 @@ mod tests {
         assert_eq!(pg.addr.bottom, 26);
         assert_eq!(pg.num, r(4, 4, 22, 26));
         assert_eq!(pg.btn[0], r(22, 4, 46, 26));
-        assert_eq!(pg.refresh, r(568, 4, 592, 26));
+        assert_eq!(pg.refresh, r(94, 4, 118, 26));
         assert_eq!(pg.fav, r(772, 4, 796, 26));
         assert_eq!(pg.tabs, r(2, 30, 798, 56));
         assert_eq!(pg.view, r(2, 56, 798, 398));
@@ -745,15 +738,15 @@ mod tests {
         let r = |l, t, rr, b| RECT { left: l, top: t, right: rr, bottom: b };
         let at = |w, dpi, wide| pane_geo_at(w, 300, dpi, 0, true, wide);
         let p = at(800, 96, Wide::No);
-        let row = |p: &PaneGeo| [p.num, p.btn[0], p.btn[1], p.btn[2], p.addr, p.refresh, p.btn[3], p.filt, p.fav];
+        let row = |p: &PaneGeo| [p.num, p.btn[0], p.btn[1], p.btn[2], p.refresh, p.addr, p.btn[3], p.filt, p.fav];
         let (t, b) = (4, 26);
-        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 564), (568, 592), (594, 618), (620, 770), (772, 796)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (94, 118), (122, 590), (594, 618), (620, 770), (772, 796)].map(|(x0, x1)| r(x0, t, x1, b)));
         assert_eq!((p.tabs, p.view), (r(2, 30, 798, 56), r(2, 56, 798, 298)));
         let p = at(300, 96, Wide::No);
-        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 157), (161, 185), (187, 211), (213, 270), (272, 296)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (94, 118), (122, 183), (187, 211), (213, 270), (272, 296)].map(|(x0, x1)| r(x0, t, x1, b)));
         let p = at(1200, 144, Wide::No);
         let (t, b) = (6, 39);
-        assert_eq!(row(&p), [(6, 33), (33, 69), (69, 105), (105, 141), (147, 846), (852, 888), (891, 927), (930, 1155), (1158, 1194)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(6, 33), (33, 69), (69, 105), (105, 141), (141, 177), (183, 885), (891, 927), (930, 1155), (1158, 1194)].map(|(x0, x1)| r(x0, t, x1, b)));
         assert_eq!((p.tabs, p.view), (r(3, 45, 1197, 84), r(3, 84, 1197, 297)));
 
         let on = |r: &RECT| r.right > r.left;
@@ -801,7 +794,7 @@ mod tests {
         assert_eq!((p.filt.left, p.filt.right, p.addr.right - p.addr.left), (32, 96, 0));
         // 150 px: no thread of an address or filter, and ⇄ clear of up
         let p = at(150, 96, Wide::No);
-        assert_eq!(row(&p).map(|r| r.right - r.left), [0, 24, 0, 24, 62, 0, 0, 24, 0]);
+        assert_eq!(row(&p).map(|r| r.right - r.left), [0, 24, 0, 24, 0, 62, 0, 24, 0]);
     }
 
     #[test]

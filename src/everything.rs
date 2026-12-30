@@ -85,6 +85,7 @@ pub(crate) struct EvState {
     scope_new: bool, // Alt+O just turned "only under this folder" on/off: said before the next answer
     row_active: bool, // standalone popup: Delete acts on the chosen row only after a row click / arrow selection
     modal: bool,      // shell confirmation / context menu temporarily owns activation
+    context_menu3: Option<IContextMenu3>, // native Shell context menu while a Filter result menu is open
 }
 
 thread_local! {
@@ -971,15 +972,25 @@ pub(crate) unsafe fn ev_key(m: &MSG) -> Option<bool> {
             ev_open(k, ctrl);
         }
         VK_DELETE if !inline && row_active => ev_delete(shift),
-        VK_APPS if !inline && ev(|e| e.sel.is_some()) => {
+        VK_APPS if ev(|e| e.sel.is_some()) => {
             let mut at = POINT::default();
             _ = GetCursorPos(&mut at);
-            ev_context_menu(h, at);
+            if inline {
+                let hit = ev(|e| e.sel.and_then(|k| e.hits.get(k).cloned()));
+                if let Some(hit) = hit { ev_shell_context_menu(h, &hit, at); }
+            } else {
+                ev_context_menu(h, at);
+            }
         }
-        VK_F10 if !inline && shift && row_active => {
+        VK_F10 if shift && (row_active || (inline && ev(|e| e.sel.is_some()))) => {
             let mut at = POINT::default();
             _ = GetCursorPos(&mut at);
-            ev_context_menu(h, at);
+            if inline {
+                let hit = ev(|e| e.sel.and_then(|k| e.hits.get(k).cloned()));
+                if let Some(hit) = hit { ev_shell_context_menu(h, &hit, at); }
+            } else {
+                ev_context_menu(h, at);
+            }
         }
         VK_UP if !alt => ev_move(-1),
         VK_DOWN if !alt => ev_move(1),
@@ -1172,6 +1183,83 @@ unsafe fn ev_delete(permanent: bool) {
             _ = MessageBeep(MB_ICONWARNING);
             set_note(format!("{}: {}", tr("Delete failed", "삭제 실패"), e.message()));
             if !edit.0.is_null() { _ = SetFocus(Some(edit)); }
+        }
+    }
+}
+
+// The Filter list is an Everything-backed overlay rather than the pane's real Explorer view.
+// For a selected result, ask the Windows Shell for that exact item's native context menu so its standard
+// verbs (Open, Cut, Copy, Delete, Rename, Properties and registered extensions) act on the real file.
+unsafe fn ev_shell_context_menu(h: HWND, hit: &EvHit, at: POINT) {
+    let full = HSTRING::from(ev_full(hit));
+    let mut pidl = std::ptr::null_mut();
+    if SHParseDisplayName(&full, None, &mut pidl, 0, None).is_err() || pidl.is_null() {
+        _ = MessageBeep(MB_ICONWARNING);
+        set_note(format!("{}: {}", tr("Item is no longer available", "항목을 더 이상 사용할 수 없습니다"), full));
+        return;
+    }
+    let mut child = std::ptr::null_mut();
+    let parent = SHBindToParent::<IShellFolder>(pidl, Some(&mut child));
+    let shell_menu = parent
+        .ok()
+        .and_then(|folder| folder.GetUIObjectOf::<IContextMenu>(h, &[child as *const ITEMIDLIST], None).ok());
+    CoTaskMemFree(Some(pidl as _));
+    let Some(shell_menu) = shell_menu else {
+        _ = MessageBeep(MB_ICONWARNING);
+        set_note(format!("{}: {}", tr("Can't get the Windows file menu", "Windows 파일 메뉴를 열 수 없습니다"), full));
+        return;
+    };
+    let Ok(menu) = CreatePopupMenu() else {
+        return;
+    };
+    const SHELL_MENU_FIRST: u32 = 1;
+    const SHELL_MENU_LAST: u32 = 0x7fff;
+    let added = shell_menu.QueryContextMenu(menu, 0, SHELL_MENU_FIRST, SHELL_MENU_LAST, 0);
+    if added.is_err() {
+        _ = DestroyMenu(menu);
+        _ = MessageBeep(MB_ICONWARNING);
+        return;
+    }
+
+    // Shell extensions use IContextMenu2/3 messages for owner-drawn items and submenus.
+    ev(|e| {
+        e.context_menu3 = shell_menu.cast::<IContextMenu3>().ok();
+        e.modal = true;
+    });
+    let command = TrackPopupMenu(
+        menu,
+        TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN,
+        at.x,
+        at.y,
+        None,
+        h,
+        None,
+    ).0 as u32;
+    ev(|e| {
+        e.context_menu3 = None;
+        e.modal = false;
+    });
+    _ = DestroyMenu(menu);
+
+    if (SHELL_MENU_FIRST..=SHELL_MENU_LAST).contains(&command) {
+        let info = CMINVOKECOMMANDINFO {
+            cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32,
+            fMask: 0,
+            hwnd: h,
+            // Shell menu command IDs are passed as zero-based resource-style offsets.
+            lpVerb: PCSTR((command - SHELL_MENU_FIRST) as *const u8),
+            lpParameters: PCSTR::null(),
+            lpDirectory: PCSTR::null(),
+            nShow: SW_SHOWNORMAL.0,
+            dwHotKey: 0,
+            hIcon: HANDLE::default(),
+        };
+        if shell_menu.InvokeCommand(&info).is_err() {
+            _ = MessageBeep(MB_ICONWARNING);
+            set_note(format!("{}: {}", tr("Windows file operation failed", "Windows 파일 작업 실패"), full));
+        } else {
+            // Rename / delete can change the result set. Query again without closing the Filter.
+            ev_send();
         }
     }
 }
@@ -1382,6 +1470,21 @@ unsafe fn paint_ev(h: HWND) {
 
 pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        if matches!(msg, WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM) {
+            if let Some(menu) = ev(|e| e.context_menu3.clone()) {
+                if menu.HandleMenuMsg(msg, wp, lp).is_ok() {
+                    return LRESULT(0);
+                }
+            }
+        }
+        if msg == WM_MENUCHAR {
+            if let Some(menu) = ev(|e| e.context_menu3.clone()) {
+                let mut result = LRESULT(0);
+                if menu.HandleMenuMsg2(msg, wp, lp, Some(&mut result)).is_ok() {
+                    return result;
+                }
+            }
+        }
         match msg {
             WM_PAINT => paint_ev(h),
             WM_ERASEBKGND => return LRESULT(1),
@@ -1508,13 +1611,11 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 ev_tip_hide();
                 let (x, y) = xy(lp);
                 if let Some(EvSpot::Row(j)) = ev_hit(&geo_now(), x, y) {
-                    let (k, inline) = ev(|e| (e.top + j, e.inline));
+                    let k = ev(|e| e.top + j);
                     if k < ev(|e| e.hits.len()) {
-                        if inline {
-                            ev_open(Some(k), wp.0 & MK_CONTROL.0 as usize != 0);
-                        } else {
-                            ev_activate(Some(k));
-                        }
+                        // Match the standalone Everything window: files use their registered Shell "open"
+                        // verb; folders open in this pane. Enter remains the separate "show in folder" action.
+                        ev_activate(Some(k));
                     }
                 }
             }
@@ -1523,17 +1624,22 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 let (x, y) = xy(lp);
                 if let Some(EvSpot::Row(j)) = ev_hit(&geo_now(), x, y) {
                     let (k, inline, edit) = ev(|e| (e.top + j, e.inline, e.edit));
-                    if !inline && k < ev(|e| e.hits.len()) {
-                        ev(|e| {
+                    if k < ev(|e| e.hits.len()) {
+                        let hit = ev(|e| {
                             e.sel = Some(k);
                             e.row_active = true;
                             e.said.clear();
+                            e.hits.get(k).cloned()
                         });
                         if !edit.0.is_null() { _ = SetFocus(Some(edit)); }
                         _ = InvalidateRect(Some(h), None, false);
                         let mut at = POINT { x, y };
                         _ = ClientToScreen(h, &mut at);
-                        ev_context_menu(h, at);
+                        if inline {
+                            if let Some(hit) = hit { ev_shell_context_menu(h, &hit, at); }
+                        } else {
+                            ev_context_menu(h, at);
+                        }
                     }
                 }
             }
@@ -1566,6 +1672,7 @@ pub(crate) extern "system" fn ev_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     (e.h, e.edit, e.pane, e.inline, e.hot) = (HWND::default(), HWND::default(), HWND::default(), false, None);
                     (e.tip, e.tip_row, e.drag) = (HWND::default(), None, None);
                     (e.row_active, e.modal) = (false, false);
+                    e.context_menu3 = None;
                     e.gen = e.gen.wrapping_add(1); // a reply still on its way finds nobody waiting
                     e.closed = Some(Instant::now());
                     e.scope_new = false;

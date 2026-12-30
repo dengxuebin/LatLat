@@ -618,6 +618,7 @@ mod tests {
         main.push(ID_BIN as usize);
         main.extend((0..MAX_CLOUD).map(|k| ID_CLOUD as usize + k));
         main.extend(VIEW_TOP.iter().chain(&VIEW_END).map(|v| v.0));
+        main.extend(VIEW_FILTER_MODES.iter().map(|v| v.0));
         main.extend(VIEW_THEME_SETTINGS.iter().map(|v| v.0).filter(|&id| id != ID_TB_THEME as usize));
         main.extend(VIEW_THEME_PRESETS.iter().map(|v| v.0));
         main.push(ID_LANG);
@@ -1957,27 +1958,27 @@ mod tests {
         assert_eq!(bin_tip(false, Some((12, 5 << 30))), format!("Recycle Bin — 12 items · 5.0 GB · {en}"));
         assert_eq!(bin_tip(true, Some((12, 1536))), format!("휴지통 — 항목 12개 · 1.5 KB · {ko}"));
 
-        // pane top bar: number, back, fwd, up, address, ⇄, filter left to right, nothing overlapping, inside the plate
+        // pane top bar: number, back, fwd, up, Refresh, address, open-in, Filter, favourites; no overlap, inside the plate
         for (w, dpi) in [(800, 96), (320, 96), (1200, 144)] {
             let p = pane_geo(w, 500, dpi);
-            let row = [p.num, p.btn[0], p.btn[1], p.btn[2], p.addr, p.btn[3], p.filt, p.fav];
+            let row = [p.num, p.btn[0], p.btn[1], p.btn[2], p.refresh, p.addr, p.btn[3], p.filt, p.fav];
             assert!(row.windows(2).all(|x| x[0].right <= x[1].left), "{w}@{dpi}");
             assert!(p.num.right > p.num.left && p.fav.right <= w && p.view.top >= p.btn[0].bottom);
         }
         // the number only shows while the address edit keeps s(32), and then nothing in the bar is folded away;
-        // otherwise the bar starts at the edge, the address (if any is left) just after up
+        // otherwise the bar starts at the edge; address follows Refresh (or Up when Refresh is folded)
         for dpi in [96, 144] {
             let s = |v: i32| v * dpi / 96;
             for w in 60..=600 {
                 let p = pane_geo(w, 500, dpi);
                 if p.num.right > p.num.left {
-                    let row = [p.num, p.btn[0], p.btn[1], p.btn[2], p.addr, p.btn[3], p.filt, p.fav];
+                    let row = [p.num, p.btn[0], p.btn[1], p.btn[2], p.refresh, p.addr, p.btn[3], p.filt, p.fav];
                     assert!(row.windows(2).all(|x| x[0].right <= x[1].left), "{w}@{dpi}");
                     assert!(row.iter().all(|r| r.right > r.left), "{w}@{dpi}");
                     assert!((p.addr.right - s(6)) - (p.addr.left + s(8)) >= s(32), "{w}@{dpi}");
                 } else {
                     assert!(p.btn[0].left == s(4), "{w}@{dpi}");
-                    assert!(p.addr.right == p.addr.left || p.addr.left == p.btn[2].right + s(4), "{w}@{dpi}");
+                    assert!(p.addr.right == p.addr.left || p.addr.left == p.refresh.right + s(4), "{w}@{dpi}");
                 }
             }
         }
@@ -3226,9 +3227,11 @@ mod tests {
     fn alt_menu_contains_only_the_requested_items() {
         let labels = |items: &[(usize, &'static str, &'static str)]| items.iter().map(|v| v.1).collect::<Vec<_>>();
         assert_eq!(labels(&VIEW_BUTTONS), ["Change layout…"]);
+        assert_eq!(labels(&VIEW_FILTER_MODES), ["Everything mode", "Current mode"]);
         assert_eq!(labels(&VIEW_TOP), [
             "Folder tree\tCtrl+Shift+E",
             "Tabs in panes",
+            "Filter mode",
             "Show hidden files\tCtrl+H",
             "Show file name extensions",
             "Double-click empty space: parent folder",
@@ -3264,6 +3267,16 @@ mod tests {
             .filter(|(doc, want, _)| !doc.contains(want.as_str()))
             .map(|(_, want, file)| format!("{file}: {want:?}"))
             .collect();
+        for (en, ko) in VIEW_FILTER_MODES.iter().map(|v| (v.1, v.2)) {
+            for (doc, want, file) in [
+                (md, format!("View > Filter mode > {}", name(en)), "README.md"),
+                (md_ko, format!("보기 > 필터 모드 > {}", name(ko)), "README.ko.md"),
+            ] {
+                if !doc.contains(want.as_str()) {
+                    missing.push(format!("{file}: {want:?}"));
+                }
+            }
+        }
         for (en, ko) in VIEW_THEME_SETTINGS.iter().chain(&VIEW_THEME_PRESETS).map(|v| (v.1, v.2)) {
             for (doc, want, file) in [
                 (md, format!("View > Colour theme > {}", name(en)), "README.md"),
