@@ -307,7 +307,7 @@ pub(crate) struct PaneGeo {
     pub(crate) num: RECT,      // pane number (Ctrl+N); zero width when the pane is too narrow
     pub(crate) btn: [RECT; 4], // back, forward, up, open-in
     pub(crate) addr: RECT,
-    pub(crate) refresh: RECT, // Refresh (F5), immediately after the address pill
+    pub(crate) refresh: RECT, // Refresh (F5), inside the address pill's trailing edge
     pub(crate) filt: RECT,
     pub(crate) fav: RECT,
     pub(crate) tabs: RECT, // tab strip between the bar and the list; empty while tabs are off
@@ -362,13 +362,11 @@ pub(crate) fn pane_geo_at(w: i32, h: i32, dpi: i32, grow: i32, tabs: bool, wide:
         } else {
             r(open.left - gap - b, b)
         };
-        let end = if k > 2 { filt.left } else { refresh.left } - s(4);
+        let end = if k > 2 { filt.left - s(4) } else { refresh.right + s(2) };
         (back, fwd, up, open, refresh, filt, fav, up.right + s(4), end)
     };
     let k = (0..6).find(|&k| lay(k).8 - lay(k).7 >= s(48)).unwrap_or(6);
-    let (back, fwd, mut up, mut open, mut refresh, mut filt, mut fav, ax, end) = lay(k);
-    // the address goes under s(24); then the filter icon and up if they no longer fit below a real pane
-    let mut addr = if end - ax >= s(24) { r(ax, end - ax) } else { r(ax.min(filt.left), 0) };
+    let (back, fwd, mut up, mut open, mut refresh, mut filt, mut fav, ax, _) = lay(k);
     if filt.left < up.right {
         filt = r(w - pad, 0);
     }
@@ -378,6 +376,10 @@ pub(crate) fn pane_geo_at(w: i32, h: i32, dpi: i32, grow: i32, tabs: bool, wide:
     if refresh.left < up.right {
         refresh = r(refresh.left, 0);
     }
+    // Refresh occupies the trailing 24 px of the address pill. If folded, the pill may use that space.
+    let end = if refresh.right > refresh.left { refresh.right + s(2) } else { filt.left - s(4) };
+    // the address goes under s(24); then the filter icon and up if they no longer fit below a real pane
+    let mut addr = if end - ax >= s(24) { r(ax, end - ax) } else { r(ax.min(filt.left), 0) };
     // A focused folded field spreads over the Refresh / ⇄ / ★ slots; the controls it covers hide for the while.
     let span = r(up.right + s(4), w - pad - up.right - s(4));
     let spread = match wide {
@@ -745,31 +747,37 @@ mod tests {
         let r = |l, t, rr, b| RECT { left: l, top: t, right: rr, bottom: b };
         let at = |w, dpi, wide| pane_geo_at(w, 300, dpi, 0, true, wide);
         let p = at(800, 96, Wide::No);
-        let row = |p: &PaneGeo| [p.num, p.btn[0], p.btn[1], p.btn[2], p.addr, p.refresh, p.btn[3], p.filt, p.fav];
+        let row = |p: &PaneGeo| [p.num, p.btn[0], p.btn[1], p.btn[2], p.addr, p.btn[3], p.filt, p.fav];
         let (t, b) = (4, 26);
-        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 564), (568, 592), (594, 618), (620, 770), (772, 796)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 594), (594, 618), (620, 770), (772, 796)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(p.refresh, r(568, t, 592, b));
         assert_eq!((p.tabs, p.view), (r(2, 30, 798, 56), r(2, 56, 798, 298)));
         let p = at(300, 96, Wide::No);
-        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 157), (161, 185), (187, 211), (213, 270), (272, 296)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(4, 22), (22, 46), (46, 70), (70, 94), (98, 220), (220, 244), (246, 270), (272, 296)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(p.refresh, r(194, t, 218, b));
         let p = at(1200, 144, Wide::No);
         let (t, b) = (6, 39);
-        assert_eq!(row(&p), [(6, 33), (33, 69), (69, 105), (105, 141), (147, 846), (852, 888), (891, 927), (930, 1155), (1158, 1194)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(row(&p), [(6, 33), (33, 69), (69, 105), (105, 141), (147, 891), (891, 927), (930, 1155), (1158, 1194)].map(|(x0, x1)| r(x0, t, x1, b)));
+        assert_eq!(p.refresh, r(852, t, 888, b));
         assert_eq!((p.tabs, p.view), (r(3, 45, 1197, 84), r(3, 84, 1197, 297)));
 
         let on = |r: &RECT| r.right > r.left;
         for dpi in [96, 120, 144, 192] {
             let s = |v: i32| v * dpi / 96;
             for grow in [0, 6] {
-                let (mut seen, mut unfolded) = ([false; 9], false);
+                let (mut seen, mut unfolded) = ([false; 8], false);
                 for w in 40..=900 {
                     let no = pane_geo_at(w, 300, dpi, grow, true, Wide::No);
                     for wide in [Wide::No, Wide::Addr, Wide::Filt] {
                         let p = pane_geo_at(w, 300, dpi, grow, true, wide);
                         let ctx = format!("{w}@{dpi} grow {grow} {wide:?}");
-                        // what shows is inside the plate, in order and apart; whole buttons, real pills
+                        // visible bar elements are in order and apart; Refresh is intentionally inside the address pill.
                         let shown: Vec<RECT> = row(&p).into_iter().filter(on).collect();
                         assert!(shown.windows(2).all(|x| x[0].right <= x[1].left), "{ctx}");
                         assert!(shown.iter().all(|r| r.left >= 0 && r.right <= w), "{ctx}");
+                        if on(&p.refresh) {
+                            assert!(p.refresh.left >= p.addr.left && p.refresh.right <= p.addr.right && p.addr.right - p.refresh.right == s(2), "Refresh must sit inside the address pill: {ctx}");
+                        }
                         assert!(p.btn.iter().chain([&p.refresh, &p.fav]).all(|r| [0, s(24)].contains(&(r.right - r.left))), "{ctx}");
                         let (aw, fw) = (p.addr.right - p.addr.left, p.filt.right - p.filt.left);
                         assert!(aw == 0 || aw >= s(24), "address {aw} {ctx}");
@@ -778,7 +786,7 @@ mod tests {
                         assert_eq!((&p.btn[..3], p.num), (&no.btn[..3], no.num), "{ctx}");
                         if w >= s(272) {
                             assert_eq!((row(&p), fw >= s(48)), (row(&no), true), "nothing folds {ctx}");
-                            assert_eq!(shown.len(), if p.num.right > p.num.left { 9 } else { 8 }, "{ctx}");
+                            assert_eq!(shown.len(), if p.num.right > p.num.left { 8 } else { 7 }, "{ctx}");
                         }
                     }
                     // widening never hides what showed, nor folds the filter again
@@ -794,14 +802,14 @@ mod tests {
         }
         // 60 px: only up and the filter icon; Ctrl+L / Ctrl+F spread their field over the rest
         let p = at(60, 96, Wide::No);
-        assert_eq!(row(&p).map(|r| r.right - r.left), [0, 0, 0, 24, 0, 0, 0, 24, 0]);
+        assert_eq!(row(&p).map(|r| r.right - r.left), [0, 0, 0, 24, 0, 0, 24, 0]);
         assert_eq!((at(60, 96, Wide::Addr).addr.left, at(60, 96, Wide::Addr).addr.right), (32, 56));
         assert_eq!(at(60, 96, Wide::Filt).filt, p.filt); // no room for a pill: the icon slot stays
         let p = at(100, 96, Wide::Filt);
         assert_eq!((p.filt.left, p.filt.right, p.addr.right - p.addr.left), (32, 96, 0));
         // 150 px: no thread of an address or filter, and ⇄ clear of up
         let p = at(150, 96, Wide::No);
-        assert_eq!(row(&p).map(|r| r.right - r.left), [0, 24, 0, 24, 62, 0, 0, 24, 0]);
+        assert_eq!(row(&p).map(|r| r.right - r.left), [0, 24, 0, 24, 62, 0, 24, 0]);
     }
 
     #[test]

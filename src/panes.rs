@@ -370,7 +370,8 @@ unsafe fn head_moves(h: HWND) -> Option<(Vec<(HWND, RECT)>, PaneGeo)> {
     let ctl = |id: i32| GetDlgItem(Some(h), id).unwrap_or_default();
     let mut moves: Vec<(HWND, RECT)> = [ID_BACK, ID_FWD, ID_UP, ID_OPEN_IN].iter().zip(pg.btn).map(|(&id, r)| (ctl(id), r)).collect();
     moves.push((ctl(ID_REFRESH), pg.refresh));
-    moves.push((ctl(ID_EDIT), inside(pg.addr, crumb_field(pg.addr, dpi).left - pg.addr.left, s(6)))); // where the crumbs start
+    let field = crumb_field(pg.addr, pg.refresh, dpi);
+    moves.push((ctl(ID_EDIT), inside(pg.addr, field.left - pg.addr.left, pg.addr.right - field.right))); // exactly where the crumbs go
     moves.push((ctl(ID_FILTER), inside(pg.filt, s(24), s(6))));
     moves.push((ctl(ID_FAV), pg.fav));
     Some((moves, pg))
