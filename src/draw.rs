@@ -132,12 +132,12 @@ unsafe fn draw_button_face(d: &DRAWITEMSTRUCT) {
     // a pane's ← / → / ↑ with nowhere to go (nav.rs): faint, and no hover shade; pressed still shades, as it may be wrong
     let faint = !on_main && nav_dim_of(parent, id);
     let hot = (hover == d.hwndItem && !faint) || tour_target() == d.hwndItem;
-    let (header_bg, ink) = if on_main { (pal().bg, pal().text) } else { header_colors(parent) };
+    let (header_bg, header_ink) = if on_main { (pal().bg, pal().text) } else { header_colors(parent) };
     let refresh_in_addr = if !on_main && id == ID_REFRESH {
         let pg = pane_geo_of(parent, app(|a| a.dpi));
         pg.refresh.right > pg.refresh.left && pg.refresh.left >= pg.addr.left && pg.refresh.right <= pg.addr.right
     } else { false };
-    let bg = if refresh_in_addr { pal().pill } else { header_bg };
+    let (bg, ink) = if refresh_in_addr { (pal().pill, pal().text) } else { (header_bg, header_ink) };
     let tinted = !refresh_in_addr && bg != pal().bg && bg != pal().card;
     fill(dc, rc, bg);
     if pressed || hot {
