@@ -1073,18 +1073,45 @@ unsafe fn ev_activate(k: Option<usize>) {
     }
     let full = ev_full(&hit);
     let file = HSTRING::from(full.as_str());
-    // Use the same ShellExecuteW association path already used by LatLat's other Open actions.
-    // The returned HINSTANCE is <= 32 on failure; do not silently dismiss the Everything window then.
-    let launched = ShellExecuteW(Some(ev(|e| e.h)), w!("open"), &file, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
-    if launched.0 as isize > 32 {
+    // Ask the Shell to resolve the filesystem item first, then invoke its registered default "open" verb
+    // by PIDL (the same mechanism used by LatLat's address-bar navigation).
+    let mut pidl = std::ptr::null_mut();
+    let mut shell_code = 0isize;
+    let mut opened = false;
+    if SHParseDisplayName(&file, None, &mut pidl, 0, None).is_ok() && !pidl.is_null() {
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_IDLIST | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: w!("open"),
+            lpIDList: pidl as _,
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        let result = ShellExecuteExW(&mut info);
+        shell_code = info.hInstApp.0 as isize;
+        CoTaskMemFree(Some(pidl as _));
+        opened = result.is_ok() && shell_code > 32;
+    }
+    // Fallback to the fully qualified path if the Shell could not resolve the PIDL.
+    let fallback_code = if opened {
+        0
+    } else {
+        let main = app(|a| a.main);
+        let r = ShellExecuteW(Some(main), w!("open"), &file, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+        let code = r.0 as isize;
+        opened = code > 32;
+        code
+    };
+    if opened {
         ev_close(false);
     } else {
         _ = MessageBeep(MB_ICONWARNING);
         set_note(format!(
-            "{}: {} (ShellExecute {})",
+            "{}: {} (Shell {}, fallback {})",
             tr("Can't open", "열 수 없음"),
             full,
-            launched.0 as isize
+            shell_code,
+            fallback_code
         ));
     }
 }
