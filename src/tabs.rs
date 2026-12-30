@@ -418,16 +418,21 @@ pub(crate) fn head_hot_at(pg: &PaneGeo, n: usize, cur: usize, x: i32, y: i32, dp
     }
 }
 
-// Left click picks / closes / adds, middle click closes. A double click's second press never closes:
-// the first press already did its part (picking a tab puts a × under the pointer).
+// Left click picks / closes / adds, middle click closes, and double click closes a tab or adds on '+' / blank strip.
 pub(crate) fn tab_action(hit: TabHit, c: TabClick) -> TabAct {
     match (c, hit) {
         (TabClick::Left, TabHit::Tab(k)) => TabAct::Pick(k),
         (TabClick::Left | TabClick::Middle, TabHit::Close(k)) | (TabClick::Middle, TabHit::Tab(k)) => TabAct::Close(k),
         (TabClick::Left | TabClick::Double, TabHit::Plus) | (TabClick::Double, TabHit::Strip) => TabAct::New,
-        (TabClick::Double, TabHit::Tab(k) | TabHit::Close(k)) => TabAct::Pick(k),
+        (TabClick::Double, TabHit::Tab(k) | TabHit::Close(k)) => TabAct::Close(k),
         _ => TabAct::Nothing,
     }
+}
+
+thread_local! {
+    // A click on the visible × already closed its tab on WM_LBUTTONDOWN. Suppress the following WM_LBUTTONDBLCLK
+    // so a fast double-click on × cannot accidentally close the neighbouring tab after the strip shifts.
+    static TAB_CLOSE_DOWN: Cell<Option<HWND>> = const { Cell::new(None) };
 }
 
 // Mouse in a pane's header window. False: not the strip.
@@ -437,7 +442,22 @@ pub(crate) unsafe fn tab_mouse(h: HWND, i: usize, x: i32, y: i32, click: TabClic
     let dpi = app(|a| a.dpi);
     let (n, cur) = app(|a| (a.s.tab_list(i).len(), a.s.tab[i]));
     let Some(hit) = tab_hit(pane_geo(rc.right, rc.bottom, dpi).tabs, n, cur, x, y, dpi) else { return false };
+    let skip_double = match click {
+        TabClick::Left => {
+            TAB_CLOSE_DOWN.with(|down| down.set(matches!(hit, TabHit::Close(_)).then_some(h)));
+            false
+        }
+        TabClick::Middle => {
+            TAB_CLOSE_DOWN.with(|down| down.set(None));
+            false
+        }
+        TabClick::Double => TAB_CLOSE_DOWN.with(|down| down.take() == Some(h)),
+    };
     set_active(i);
+    if skip_double {
+        focus_view(i);
+        return true;
+    }
     let act = tab_action(hit, click);
     match act {
         TabAct::Pick(k) => _ = pick_tab(i, k),
@@ -450,10 +470,31 @@ pub(crate) unsafe fn tab_mouse(h: HWND, i: usize, x: i32, y: i32, click: TabClic
     let now = app(|a| a.s.tab_list(i).len());
     match act {
         TabAct::New if now > n => mouse_tip(TIP_NEW_TAB),
-        TabAct::Close(k) if click == TabClick::Left && k == cur && now < n => mouse_tip(TIP_CLOSE_TAB),
+        TabAct::Close(k) if click != TabClick::Middle && k == cur && now < n => mouse_tip(TIP_CLOSE_TAB),
         _ => {}
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn double_click_closes_a_tab_but_opens_on_plus_or_blank_strip() {
+        assert_eq!(tab_action(TabHit::Tab(2), TabClick::Double), TabAct::Close(2));
+        assert_eq!(tab_action(TabHit::Close(0), TabClick::Double), TabAct::Close(0));
+        assert_eq!(tab_action(TabHit::Plus, TabClick::Double), TabAct::New);
+        assert_eq!(tab_action(TabHit::Strip, TabClick::Double), TabAct::New);
+    }
+
+    #[test]
+    fn single_and_middle_click_behaviour_is_unchanged() {
+        assert_eq!(tab_action(TabHit::Tab(1), TabClick::Left), TabAct::Pick(1));
+        assert_eq!(tab_action(TabHit::Close(0), TabClick::Left), TabAct::Close(0));
+        assert_eq!(tab_action(TabHit::Tab(1), TabClick::Middle), TabAct::Close(1));
+        assert_eq!(tab_action(TabHit::Plus, TabClick::Left), TabAct::New);
+    }
 }
 
 // The strip under the header bar: the current tab raised on the list's colour with an accent edge on top,
