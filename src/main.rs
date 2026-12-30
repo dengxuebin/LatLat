@@ -4127,16 +4127,18 @@ mod tests { tr("in", "안") }
             let s = |v: i32| v * dpi / 96;
             let addr = |w| RECT { left: 100, top: s(4), right: 100 + w, bottom: s(4) + s(22) };
             assert_eq!(addr_icon(addr(s(90) - 1), dpi), None);
-            assert_eq!(crumb_field(addr(s(90) - 1), dpi).left, 100 + s(8)); // as before
+            assert_eq!(crumb_field(addr(s(90) - 1), RECT::default(), dpi).left, 100 + s(8)); // as before
             let a = addr(s(90));
             let r = addr_icon(a, dpi).unwrap();
             assert!(r.left > a.left && r.right < a.left + s(26) && r.top >= a.top && r.bottom <= a.bottom, "{dpi}");
             assert_eq!((r.right - r.left, r.bottom - r.top), (s(16), s(16)));
-            assert_eq!(crumb_field(a, dpi).left, a.left + s(26));
+            assert_eq!(crumb_field(a, RECT::default(), dpi).left, a.left + s(26));
+            let refresh = RECT { left: a.right - s(26), top: a.top, right: a.right - s(2), bottom: a.bottom };
+            assert_eq!(crumb_field(a, refresh, dpi).right, a.right - s(28)); // leave room for the Refresh button
             // a press on the icon drags the folder out; just off it (or in a narrow pill) it stays a crumb-pill press
             assert!(on_addr_icon(a, dpi, r.left, r.top) && on_addr_icon(a, dpi, r.right - 1, r.bottom - 1), "{dpi}");
             assert!(on_addr_icon(a, dpi, (r.left + r.right) / 2, (r.top + r.bottom) / 2));
-            for (x, y) in [(r.left - 1, r.top), (r.right, r.top), (r.left, r.top - 1), (r.left, r.bottom), (crumb_field(a, dpi).left, r.top)] {
+            for (x, y) in [(r.left - 1, r.top), (r.right, r.top), (r.left, r.top - 1), (r.left, r.bottom), (crumb_field(a, RECT::default(), dpi).left, r.top)] {
                 assert!(!on_addr_icon(a, dpi, x, y), "{dpi}: ({x}, {y})");
             }
             let narrow = addr(s(90) - 1);
