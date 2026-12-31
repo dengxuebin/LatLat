@@ -81,11 +81,11 @@ def main() -> int:
     old = win.read_text(encoding="utf-8")
     rows = []
     for row in old.splitlines(keepends=True):
-        if "\\t" in row:
-            key, values = row.split("\\t", 1)
+        if "\t" in row:
+            key, values = row.split("\t", 1)
             if key in ("sniplite Preferences", "Invalid arguments. Run sniplite --help."):
                 values = values.replace("sniplite", "Trimp")
-                row = key + "\\t" + values
+                row = key + "\t" + values
         rows.append(row)
     result = "".join(rows)
     if result != old:
