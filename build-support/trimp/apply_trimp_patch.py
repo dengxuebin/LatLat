@@ -41,7 +41,7 @@ def main() -> int:
       ("build.zig", 'const app = b.addExecutable(.{\n        .name = "sniplite",', 'const app = b.addExecutable(.{\n        .name = if (edition == .portable_standard) "trimp" else "sniplite",', 1),
       ("build.zig", 'if (edition == .installer) "sniplite" else b.fmt("sniplite {s}", .{@tagName(edition)})', 'switch (edition) { .portable_standard => "Trimp", .installer => "sniplite", else => b.fmt("sniplite {s}", .{@tagName(edition)}) }', 1),
       ("src/version.zig", "pub const major = 2;", "pub const major = 0;", 1),
-      ("src/version.zig", "pub const minor = 0;", "pub const minor = 1;", 1),
+      ("src/version.zig", "pub const minor = 0;", "pub const minor = 2;", 1),
       ("src/version.zig", 'pub const number = if (patch == 0) std.fmt.comptimePrint("{d}.{d}", .{ major, minor }) else std.fmt.comptimePrint("{d}.{d}.{d}", .{ major, minor, patch });', 'pub const number = std.fmt.comptimePrint("{d}.{d}.{d}", .{ major, minor, patch });', 1),
       ("src/core/config.zig", 'pub const product = "sniplite " ++ version;', 'pub const product = "Trimp " ++ version;', 1),
       ("src/core/config.zig", "ocr_engine: u8 = 0,", "ocr_engine: u8 = 1,", 1),
@@ -93,7 +93,31 @@ def main() -> int:
         if not backup.exists(): shutil.copy2(win, backup)
         win.write_text(result, encoding="utf-8", newline="")
 
-    (root / ".trimp-patched").write_text(BASE_COMMIT + "\nTrimp portable_standard 0.1.0\n", encoding="ascii")
+    # Copy Trimp-only UI, config, and Windows GGUF OCR integration over the
+    # pristine pinned sniplite source after its portable_standard branding patch.
+    overlays = (
+        "include/snip_core.h",
+        "src/core/config.zig",
+        "src/core/ini.zig",
+        "src/core/labels.tsv",
+        "src/capture/ocr_http.zig",
+        "src/main.zig",
+        "src/ui/views/preferences.zig",
+        "src/platform/windows/win_platform.h",
+        "src/platform/windows/win_offline.c",
+        "src/platform/windows/win_ocr.c",
+        "src/platform/windows/ocr/online.h",
+        "src/platform/windows/win_preferences.c",
+    )
+    overlay_root = Path(__file__).resolve().parent / "overlay"
+    for rel in overlays:
+        source = overlay_root / rel
+        destination = root / rel
+        if not source.is_file() or not destination.is_file():
+            raise FileNotFoundError(f"Missing Trimp overlay source or destination: {rel}")
+        shutil.copy2(source, destination)
+
+    (root / ".trimp-patched").write_text(BASE_COMMIT + "\\nTrimp portable_standard 0.2.0\\n", encoding="ascii")
     print("Trimp portable_standard source patch applied.")
     return 0
 
