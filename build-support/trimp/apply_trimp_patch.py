@@ -70,7 +70,7 @@ def main() -> int:
     updated = old.replace("sniplite.ini", "trimp.ini")
     rows = []
     for row in updated.splitlines(keepends=True):
-        if row.startswith("hotkey_priority_hint\\t"):
+        if row.split("\\t", 1)[0] == "hotkey_priority_hint":
             row = row.replace("sniplite", "Trimp")
         rows.append(row)
     result = "".join(rows)
@@ -83,7 +83,7 @@ def main() -> int:
     old = win.read_text(encoding="utf-8")
     rows = []
     for row in old.splitlines(keepends=True):
-        if row.startswith("sniplite Preferences\\t") or row.startswith("Invalid arguments."):
+        if row.split("\\t", 1)[0] == "sniplite Preferences" or row.startswith("Invalid arguments."):
             row = row.replace("sniplite", "Trimp")
         rows.append(row)
     result = "".join(rows)
