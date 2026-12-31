@@ -244,7 +244,7 @@ test "OCR providers preserve explicit model, language and precision across upgra
     ini.parse(&loaded, saved);
     try expect(loaded.ocr_engine == 1 and loaded.ocr_language == 4 and !loaded.ocr_accurate);
     ini.parse(&loaded, "[sniplite]\nocr_engine=unknown\nocr_language=bad\n");
-    try expect(loaded.ocr_engine < (if (trimp) 8 else 7) and loaded.ocr_language < 9);
+    try expect(loaded.ocr_engine < @as(@TypeOf(loaded.ocr_engine), if (trimp) 8 else 7) and loaded.ocr_language < 9);
 }
 
 test "only cloud OCR offers a key field and provider switching isolates credentials" {
