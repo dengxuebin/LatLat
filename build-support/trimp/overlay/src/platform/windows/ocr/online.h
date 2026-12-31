@@ -76,7 +76,9 @@ static HRESULT online_recognize(win_ocr_job_t *job) {
     }
     size_t cap = (bytes + 2) / 3 * 4 + 2048;
     BYTE *body = malloc(cap);
-    size_t length = body ? snip_ocr_payload(model, job->options.language, job->options.accurate, png, bytes, body, cap) : 0;
+    size_t length = body ? (local_vl ?
+        snip_ocr_payload_ex(model, job->options.language, job->options.accurate, job->options.reserved, png, bytes, body, cap) :
+        snip_ocr_payload(model, job->options.language, job->options.accurate, png, bytes, body, cap)) : 0;
     free(png);
     if (!length) {
         free(body);
