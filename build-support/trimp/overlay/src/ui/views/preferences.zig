@@ -270,6 +270,10 @@ pub const PrefsUi = struct {
     version_label: [96]u8 = undefined,
     umi_notice: [128]u8 = undefined,
     choice_labels: [24][]const u8 = undefined,
+    // Combo widgets retain their choice slices after layout() returns.
+    // Keep translated Trimp options in persistent PrefsUi storage, not stack arrays.
+    trimp_task_choices: [2][]const u8 = undefined,
+    trimp_path_choices: [3][]const u8 = undefined,
     choice_count: usize = 0,
     editing_rate: bool = false,
     rate_buf: [8]u8 = @splat(0),
@@ -545,10 +549,10 @@ pub const PrefsUi = struct {
                     self.add_combo(x0, &y, split, field_w, row_h, gap, .ocr_engine, locale.tr(.ocr_provider), &trimp_ocr_models, @intFromBool(is_vl));
                     if (is_vl) {
                         self.add_text(x0, &y, pane_w, scale, locale.tr(.trimp_vl_hint));
-                        const tasks = &[_][]const u8{ locale.tr(.trimp_task_table), locale.tr(.trimp_task_formula) };
-                        self.add_combo(x0, &y, split, field_w, row_h, gap, .ocr_model, locale.tr(.trimp_vl_task), tasks, @intFromBool(cfg.ocr_accurate));
-                        const path_names = &[_][]const u8{ locale.tr(.trimp_server_path), locale.tr(.trimp_main_model_path), locale.tr(.trimp_mmproj_path) };
-                        self.add_combo(x0, &y, split, field_w, row_h, gap, .trimp_path_target, locale.tr(.trimp_path_target), path_names, self.trimp_path_target);
+                        self.trimp_task_choices = .{ locale.tr(.trimp_task_table), locale.tr(.trimp_task_formula) };
+                        self.add_combo(x0, &y, split, field_w, row_h, gap, .ocr_model, locale.tr(.trimp_vl_task), &self.trimp_task_choices, @intFromBool(cfg.ocr_accurate));
+                        self.trimp_path_choices = .{ locale.tr(.trimp_server_path), locale.tr(.trimp_main_model_path), locale.tr(.trimp_mmproj_path) };
+                        self.add_combo(x0, &y, split, field_w, row_h, gap, .trimp_path_target, locale.tr(.trimp_path_target), &self.trimp_path_choices, self.trimp_path_target);
                         const apply_w = dip(scale, 100);
                         self.field = switch (self.trimp_path_target) {
                             0 => .trimp_server_path,
