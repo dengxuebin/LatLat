@@ -1,0 +1,71 @@
+name: Build Trimp portable_standard test
+
+on:
+  push:
+    branches:
+      - build/trimp-portable-standard-20261231
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-trimp-portable-standard:
+    name: Build Trimp Windows x64 portable_standard
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out temporary build branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Set up Zig 0.17.1
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Fetch pinned sniplite source
+        shell: pwsh
+        run: |
+          git clone https://github.com/MrTangLuyao/sniplite.git sniplite-src
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone sniplite" }
+          git -C sniplite-src checkout --detach 7f5091422ee90d7b1c79917d38185f585f0d0da8
+          if ($LASTEXITCODE -ne 0) { throw "Could not check out pinned sniplite baseline" }
+
+      - name: Apply Trimp portable_standard patch
+        shell: pwsh
+        run: |
+          python build-support/trimp/apply_trimp_patch.py sniplite-src
+          if ($LASTEXITCODE -ne 0) { throw "Trimp patch failed" }
+
+      - name: Build portable_standard executable
+        shell: pwsh
+        run: |
+          Set-Location sniplite-src
+          zig version
+          zig build package -Dedition=portable_standard -Doptimize=small
+          if ($LASTEXITCODE -ne 0) { throw "Zig build failed" }
+
+      - name: Verify executable and checksum
+        shell: pwsh
+        run: |
+          $exe = "sniplite-src/zig-out/packages/trimp_0.1.0_portable_standard.exe"
+          if (!(Test-Path $exe -PathType Leaf)) { throw "Expected Trimp EXE was not produced: $exe" }
+          $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $exe).Path)
+          Write-Host "FileDescription: $($info.FileDescription)"
+          Write-Host "ProductName: $($info.ProductName)"
+          Write-Host "FileVersion: $($info.FileVersion)"
+          Get-FileHash $exe -Algorithm SHA256 | Format-List
+          Get-Item $exe | Select-Object FullName,Length | Format-List
+
+      - name: Upload Trimp portable executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: trimp-0.1.0-portable-standard-x64
+          path: sniplite-src/zig-out/packages/trimp_0.1.0_portable_standard.exe
+          if-no-files-found: error
+          retention-days: 14
