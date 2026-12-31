@@ -100,6 +100,7 @@ def main() -> int:
         "src/core/config.zig",
         "src/core/ini.zig",
         "src/core/labels.tsv",
+        "src/edition_test.zig",
         "src/capture/ocr_http.zig",
         "src/main.zig",
         "src/record_controls_test.zig",
