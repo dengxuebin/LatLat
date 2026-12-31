@@ -175,6 +175,7 @@ const WidgetId = enum(u16) {
     ocr_accurate,
     ocr_model,
     clear_ocr_key,
+    trimp_path_target,
     // Hotkeys
     hk_slot_0 = 700,
     hk_slot_1 = 701,
