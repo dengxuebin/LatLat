@@ -13,6 +13,7 @@
 - Both modes share Everything filename matching and file-type syntax. Legacy semicolon-separated file-type queries are accepted and normalized to Everything's OR operator.
 - Preserve the working embedded-result double-click behavior (Windows default Open) and native Windows Shell context menu (right-click, Apps key and Shift+F10).
 - The standalone whole-PC Everything popup keeps its independent scope and compact context menu.
+- CI reuses compatible prior Cargo build artifacts when only the LatLat package version changes.
 
 # Changelog
 
