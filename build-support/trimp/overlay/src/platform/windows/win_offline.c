@@ -208,7 +208,9 @@ static bool extra_path(unsigned model, const wchar_t *dir, wchar_t *path) {
 }
 
 bool win_ocr_model_ready(unsigned model) {
-    if (model == SNIP_OCR_TRIMP_VL) return win_trimp_vl_ready();
+    // Keep Trimp OCR controls available even before the local paths have
+    // been configured. The actual GGUF/server files are validated on OCR run.
+    if (model == SNIP_OCR_TRIMP_VL) return true;
     if (model >= SNIP_OCR_SYSTEM) return true;
     if (!win_ocr_installed() && !win_ocr_packed()) return false;
     if (!model) return true;
