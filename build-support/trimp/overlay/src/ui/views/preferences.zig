@@ -46,7 +46,10 @@ pub const HostAction = enum(u32) {
     clear_history = 29,
     ocr_space_key = 30,
     ocr_vision_key = 31,
-    clear_ocr_key = 32,\n    trimp_server_path = 34,\n    trimp_model_path = 35,\n    trimp_mmproj_path = 36,
+    clear_ocr_key = 32,
+    trimp_server_path = 34,
+    trimp_model_path = 35,
+    trimp_mmproj_path = 36,
 };
 
 // Quantize before requesting a repaint. The status text remains visible
@@ -272,7 +275,8 @@ pub const PrefsUi = struct {
     rate_len: usize = 0,
     config_path: [1024]u8 = @splat(0),
     ripple: RippleState = .{},
-    ocr_state: c_int = 0,\n    trimp_path_target: usize = 0,
+    ocr_state: c_int = 0,
+    trimp_path_target: usize = 0,
     ocr_progress: Download = .{},
     update_progress: Download = .{},
     include_permissions_page: bool = (builtin.os.tag == .macos),
