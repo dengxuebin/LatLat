@@ -102,13 +102,13 @@ static void field_apply(void) {
     int n = GetWindowTextW(g_prefs.field, value, ARRAYSIZE(value));
 #if SNIP_HAS_OCR
     if (id == SNIP_FIELD_TRIMP_SERVER || id == SNIP_FIELD_TRIMP_MODEL || id == SNIP_FIELD_TRIMP_MMPROJ) {
-        while (n && (path[n-1] == L' ' || path[n-1] == L'\\t')) path[--n] = 0;
-        while (*path == L' ' || *path == L'\\t') ++path;
+        while (n && (path[n-1] == L' ' || path[n-1] == L'\t')) path[--n] = 0;
+        while (*path == L' ' || *path == L'\t') ++path;
         if (*path == L'"' && value + n > path + 1 && value[n-1] == L'"') {
             value[n-1] = 0;
             ++path;
         }
-        bool full = *path && ((path[1] == L':' && path[2] == L'\\\\') || (path[0] == L'\\\\' && path[1] == L'\\\\'));
+        bool full = *path && ((path[1] == L':' && path[2] == L'\\') || (path[0] == L'\\' && path[1] == L'\\'));
         DWORD attr = full && lstrlenW(path) < MAX_PATH ? GetFileAttributesW(path) : INVALID_FILE_ATTRIBUTES;
         const wchar_t *ext = wcsrchr(path, L'.');
         bool extension = ext && ((id == SNIP_FIELD_TRIMP_SERVER && lstrcmpiW(ext, L".exe") == 0) ||
