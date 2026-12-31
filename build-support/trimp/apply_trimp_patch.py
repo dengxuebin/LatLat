@@ -59,8 +59,6 @@ def main() -> int:
       ("src/platform/windows/win_http.c", 'WinHttpOpen(L"sniplite"', 'WinHttpOpen(L"Trimp"', 2),
       ("src/platform/windows/sniplite.rc", 'CAPTION "sniplite"', 'CAPTION "Trimp"', 1),
       ("src/platform/windows/sniplite.rc", 'VALUE "ProductName", "sniplite"', 'VALUE "ProductName", "Trimp"', 1),
-      ("src/platform/windows/labels.tsv", "sniplite Preferences", "Trimp Preferences", 1),
-      ("src/platform/windows/labels.tsv", "Run sniplite --help", "Run Trimp --help", 1),
     ]
     for rel, old, new, n in patches:
         replace(root, rel, old, new, n)
@@ -83,8 +81,11 @@ def main() -> int:
     old = win.read_text(encoding="utf-8")
     rows = []
     for row in old.splitlines(keepends=True):
-        if row.split(chr(9), 1)[0] == "sniplite Preferences" or row.startswith("Invalid arguments."):
-            row = row.replace("sniplite", "Trimp")
+        if "\\t" in row:
+            key, values = row.split("\\t", 1)
+            if key in ("sniplite Preferences", "Invalid arguments. Run sniplite --help."):
+                values = values.replace("sniplite", "Trimp")
+                row = key + "\\t" + values
         rows.append(row)
     result = "".join(rows)
     if result != old:
