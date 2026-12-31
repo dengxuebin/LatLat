@@ -225,7 +225,7 @@ test "OCR providers preserve explicit model, language and precision across upgra
     var cfg = config.Config{};
     ini.parse(&cfg, original);
     const trimp = std.mem.eql(u8, @import("features").edition, "portable_standard");
-    try expect(cfg.ocr_engine == (if (trimp) 7 else 0) and cfg.ocr_language == 0);
+    try expect(cfg.ocr_engine == @as(@TypeOf(cfg.ocr_engine), if (trimp) 7 else 0) and cfg.ocr_language == 0);
     if (trimp) {
         var legacy = config.Config{};
         ini.parse(&legacy, "[sniplite]\nocr_engine=small\n");
@@ -267,7 +267,7 @@ test "only cloud OCR offers a key field and provider switching isolates credenti
             var saw_paths = false;
             for (ui.widgets[0..ui.widget_count]) |widget| {
                 if (widget.id == .ocr_engine) {
-                    try expect(widget.choices.len == 2 and widget.choice_idx == (if (engine == 7) 1 else 0));
+                    try expect(widget.choices.len == 2 and widget.choice_idx == @as(@TypeOf(widget.choice_idx), if (engine == 7) 1 else 0));
                     try equal("PP-OCRv6 Small", widget.choices[0]);
                     try equal("PaddleOCR-VL (GGUF)", widget.choices[1]);
                     saw_engine = true;
