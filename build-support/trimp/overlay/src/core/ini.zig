@@ -1,7 +1,7 @@
 //
 // ini.zig
 //
-// Read and edit the [sniplite] section without reformatting the rest of the file.
+// Read and edit the [trimp] section without reformatting the rest of the file.
 //
 
 const std = @import("std");
@@ -473,7 +473,7 @@ const Section = struct {
                 inside = false;
             }
             const name = std.mem.trim(u8, line[1..close], " \t");
-            const native = eq(name, "sniplite");
+            const native = eq(name, "trimp") or eq(name, "sniplite");
             if (native or (s.kind != .preview and eq(name, "sniplite-next"))) {
                 s = .{ .header = start, .start = lines.pos, .end = text.len, .kind = if (native) .sniplite else .preview };
                 inside = true;
@@ -659,7 +659,7 @@ pub fn merge(cfg: *const Config, baseline: ?*const Config, original: Text, buf: 
         // Import the numeric preview once. Only its known keys are replaced.
         try out.add(text[s.preamble..if (s.kind == .preview) s.header else s.end]);
         if (out.len > prefix) try out.newline(eol);
-        try out.add("[sniplite]");
+        try out.add("[trimp]");
         try out.add(eol);
         if (s.kind == .preview) {
             var lines = Lines{ .text = text[s.start..s.end] };
