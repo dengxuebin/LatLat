@@ -117,7 +117,7 @@ def main() -> int:
             raise FileNotFoundError(f"Missing Trimp overlay source or destination: {rel}")
         shutil.copy2(source, destination)
 
-    (root / ".trimp-patched").write_text(BASE_COMMIT + "\\nTrimp portable_standard 0.2.0\\n", encoding="ascii")
+    (root / ".trimp-patched").write_text(BASE_COMMIT + "\nTrimp portable_standard 0.2.0\n", encoding="ascii")
     print("Trimp portable_standard source patch applied.")
     return 0
 
