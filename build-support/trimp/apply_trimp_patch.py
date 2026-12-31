@@ -83,7 +83,7 @@ def main() -> int:
     old = win.read_text(encoding="utf-8")
     rows = []
     for row in old.splitlines(keepends=True):
-        if row.split("\\t", 1)[0] == "sniplite Preferences" or row.startswith("Invalid arguments."):
+        if row.split(chr(9), 1)[0] == "sniplite Preferences" or row.startswith("Invalid arguments."):
             row = row.replace("sniplite", "Trimp")
         rows.append(row)
     result = "".join(rows)
