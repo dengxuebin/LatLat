@@ -660,6 +660,14 @@ pub fn merge(cfg: *const Config, baseline: ?*const Config, original: Text, buf: 
     }
     if (s.kind == .sniplite) {
         var start = s.preamble;
+        if (s.legacy_sniplite) {
+            // Upgrade the old section name on first save so the one-time OCR
+            // migration cannot run again on the next launch.
+            try out.add(text[start..s.header]);
+            try out.add("[trimp]");
+            try out.add(eol);
+            start = s.start;
+        }
         for (entries.order[0..entries.len]) |id| {
             const value = entries.replacement(cfg, old, &disk, id, &tmp) orelse continue;
             const raw = entries.values[id].?;
