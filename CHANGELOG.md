@@ -1,3 +1,11 @@
+## 0.1.2 - Restore and verify Filter mode menu
+
+- Keep the Filter mode group at the top of the View menu opened by Alt/F10 and the View toolbar button.
+- Show both Everything mode and Current mode as real native Windows submenu commands, with the active mode checked.
+- Add a Windows-native menu-construction regression test that verifies the actual popup submenu contains both command IDs in order.
+- Everything mode continues to search the current folder recursively; Current mode uses Everything's parent: function for direct children only.
+- Both modes continue to use the same embedded result view, preserving Windows-associated double-click Open and the native Windows Shell right-click menu.
+
 ## 0.1.1 - Filter modes share Everything
 
 - Everything mode searches the current pane folder recursively, as before.
