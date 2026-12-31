@@ -11,7 +11,7 @@ const field = "--" ++ boundary ++ "\r\nContent-Disposition: form-data; name=\"";
 const close = "\r\n--" ++ boundary ++ "--\r\n";
 const encoder = std.base64.standard.Encoder;
 
-fn payload(engine: u8, lang: u8, accurate: bool, png: text, out: []u8) !usize {
+fn payload_with_vl_task(engine: u8, lang: u8, accurate: bool, vl_task: u8, png: text, out: []u8) !usize {
     if (png.len == 0 or png.len > 16 * 1024 * 1024 or lang >= languages.len) return 0;
     var buf: [512]u8 = undefined;
     const prefix: text = switch (engine) {
@@ -23,9 +23,15 @@ fn payload(engine: u8, lang: u8, accurate: bool, png: text, out: []u8) !usize {
         6 => try std.fmt.bufPrint(&buf, "{{\"requests\":[{{\"features\":[{{\"type\":\"{s}TEXT_DETECTION\"}}],\"imageContext\":{{\"languageHints\":[{s}{s}{s}]}},\"image\":{{\"content\":\"", .{
             if (accurate) "DOCUMENT_" else "", if (lang == 0) "" else "\"", languages[lang], if (lang == 0) "" else "\"",
         }),
-        7 => try std.fmt.bufPrint(&buf, "{{\"messages\":[{{\"role\":\"user\",\"content\":[{{\"type\":\"text\",\"text\":\"{s}\"}},{{\"type\":\"image_url\",\"image_url\":{{\"url\":\"data:image/png;base64,", .{
-            if (accurate) "Formula Recognition:" else "Table Recognition:",
-        }),
+        7 => blk: {
+            const prompt: text = switch (vl_task) {
+                0 => "Text Recognition:",
+                1 => "Table Recognition:",
+                2 => "Formula Recognition:",
+                else => return 0,
+            };
+            break :blk try std.fmt.bufPrint(&buf, "{{\"messages\":[{{\"role\":\"user\",\"content\":[{{\"type\":\"text\",\"text\":\"{s}\"}},{{\"type\":\"image_url\",\"image_url\":{{\"url\":\"data:image/png;base64,", .{prompt});
+        },
         else => return 0,
     };
     const suffix: text = switch (engine) {
@@ -40,6 +46,10 @@ fn payload(engine: u8, lang: u8, accurate: bool, png: text, out: []u8) !usize {
     _ = encoder.encode(out[prefix.len..n], png);
     @memcpy(out[n..][0..suffix.len], suffix);
     return n + suffix.len;
+}
+
+fn payload(engine: u8, lang: u8, accurate: bool, png: text, out: []u8) !usize {
+    return payload_with_vl_task(engine, lang, accurate, if (accurate) 2 else 1, png, out);
 }
 
 fn reply(engine: u8, json: text, out: []u8, allocator: std.mem.Allocator) !usize {
@@ -79,11 +89,26 @@ pub export fn snip_ocr_payload(engine: u8, lang: u8, accurate: bool, png: [*]con
     return payload(engine, lang, accurate, png[0..size], out[0..capacity]) catch 0;
 }
 
+pub export fn snip_ocr_payload_ex(engine: u8, lang: u8, accurate: bool, vl_task: u8, png: [*]const u8, size: usize, out: [*]u8, capacity: usize) callconv(.c) usize {
+    return payload_with_vl_task(engine, lang, accurate, vl_task, png[0..size], out[0..capacity]) catch 0;
+}
+
 pub export fn snip_ocr_reply(engine: u8, json: [*]const u8, size: usize, out: [*]u8, capacity: usize) callconv(.c) usize {
     if (size == 0 or size > 4 * 1024 * 1024) return 0;
     var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     return reply(engine, json[0..size], out[0..capacity], arena.allocator()) catch 0;
+}
+
+test "PaddleOCR-VL encodes text, table and formula tasks separately" {
+    var out: [512]u8 = undefined;
+    const prompts = [_]text{ "Text Recognition:", "Table Recognition:", "Formula Recognition:" };
+    for (prompts, 0..) |prompt, task| {
+        const len = try payload_with_vl_task(7, 0, false, @intCast(task), "Test", &out);
+        try std.testing.expect(std.mem.indexOf(u8, out[0..len], prompt) != null);
+        const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, out[0..len], .{});
+        parsed.deinit();
+    }
 }
 
 test "OCR services encode identical image data, reject failed and malformed replies" {
