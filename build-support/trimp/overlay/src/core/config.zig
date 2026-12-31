@@ -161,10 +161,10 @@ pub const Config = struct {
     picker_live: bool = false,
 
     // OCR
-    ocr_engine: u8 = 0,
+    ocr_engine: u8 = 7,
     umi_ocr_address: UmiAddress = .{},
     ocr_language: u8 = 0,
-    ocr_accurate: bool = true,
+    ocr_accurate: bool = false,
     ocr_enabled: bool = @import("features").ocr,
     ocr_preserve_table: bool = true,
     trimp_llama_server: [1024]u8 = "D:\\software\\llama-vulkan-x64\\llama-server.exe".* ++ @as([1024 - "D:\\software\\llama-vulkan-x64\\llama-server.exe".len]u8, @splat(0)),
@@ -320,7 +320,10 @@ pub const Config = struct {
                 self.ocr_language = def.ocr_language;
                 self.ocr_accurate = def.ocr_accurate;
                 self.ocr_enabled = def.ocr_enabled;
-                self.ocr_preserve_table = def.ocr_preserve_table;\n                self.trimp_llama_server = def.trimp_llama_server;\n                self.trimp_vl_model = def.trimp_vl_model;\n                self.trimp_vl_mmproj = def.trimp_vl_mmproj;
+                self.ocr_preserve_table = def.ocr_preserve_table;
+                self.trimp_llama_server = def.trimp_llama_server;
+                self.trimp_vl_model = def.trimp_vl_model;
+                self.trimp_vl_mmproj = def.trimp_vl_mmproj;
             },
             6 => {
                 self.hotkey_priority = def.hotkey_priority;
