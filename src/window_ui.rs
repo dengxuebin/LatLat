@@ -2038,9 +2038,9 @@ pub(crate) unsafe fn set_language(ko: bool) {
 // The Alt / F10 menu contains only the entries explicitly kept in the compact View menu.
 // The two appearance switches live inside Colour theme, not at the root level.
 pub(crate) const VIEW_TOP: [(usize, &str, &str); 12] = [
+    (ID_FILTER_MODE_MENU, "Filter mode", "필터 모드"),
     (ID_TREE, "Folder tree\tCtrl+Shift+E", "폴더 트리\tCtrl+Shift+E"),
     (ID_TABS, "Tabs in panes", "패널 탭"),
-    (ID_FILTER_MODE_MENU, "Filter mode", "필터 모드"),
     (ID_HIDDEN, "Show hidden files\tCtrl+H", "숨김 파일 표시\tCtrl+H"),
     (ID_EXT, "Show file name extensions", "파일 확장명 표시"),
     (ID_DBLUP, "Double-click empty space: parent folder", "빈 곳 더블클릭: 위 폴더로"),
@@ -2167,4 +2167,26 @@ pub(crate) unsafe fn popup_menu(menu: HMENU, id: i32) {
         _ = GetWindowRect(b, &mut rc);
     }
     _ = TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN, rc.left, rc.bottom + 4, None, main, None);
+}
+
+
+#[cfg(test)]
+mod filter_mode_menu_tests {
+    use super::*;
+
+    // Check the actual Win32 popup menu constructed for the View button / Alt menu,
+    // not only the Rust label arrays: both filter choices must remain visible commands.
+    #[test]
+    fn native_view_menu_contains_both_filter_mode_choices() {
+        unsafe {
+            let view = make_menus().expect("create View popup menu");
+            // Change layout is item 0, the separator is item 1, Filter mode is item 2.
+            let filter_modes = GetSubMenu(view, 2);
+            assert!(!filter_modes.0.is_null(), "Filter mode submenu is missing");
+            assert_eq!(GetMenuItemCount(Some(filter_modes)), 2, "Filter mode must have exactly two choices");
+            assert_eq!(GetMenuItemID(filter_modes, 0), ID_FILTER_EVERYTHING as u32);
+            assert_eq!(GetMenuItemID(filter_modes, 1), ID_FILTER_CURRENT as u32);
+            _ = DestroyMenu(view);
+        }
+    }
 }
