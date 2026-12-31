@@ -1,4 +1,4 @@
-name: Build Trimp portable_standard test
+name: Build Trimp portable_standard test (patch audit)
 
 on:
   push:
@@ -41,6 +41,8 @@ jobs:
         run: |
           python build-support/trimp/apply_trimp_patch.py sniplite-src
           if ($LASTEXITCODE -ne 0) { throw "Trimp patch failed" }
+          python -c "from pathlib import Path; p=Path('sniplite-src/src/platform/windows/labels.tsv'); rows=p.read_text(encoding='utf-8').splitlines(); expected=['sniplite Preferences','Invalid arguments. Run sniplite --help.']; keys=[r.split(chr(9),1)[0] for r in rows if chr(9) in r]; missing=[x for x in expected if x not in keys]; print('Verified native label keys:', ', '.join(expected)); print('Trimp translation rows:', sum('Trimp' in r for r in rows)); assert not missing, f'Missing native label keys: {missing}'"
+          if ($LASTEXITCODE -ne 0) { throw "Trimp native label verification failed" }
 
       - name: Build portable_standard executable
         shell: pwsh
