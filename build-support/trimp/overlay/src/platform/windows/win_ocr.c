@@ -3,6 +3,7 @@
 #include "win_platform.h"
 #include "win_labels.h"
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 typedef struct win_ocr_job {
@@ -282,38 +283,37 @@ bool win_trimp_vl_ensure_server(void) {
     if (trimp_vl_health()) return true;
     if (trimp_vl_process) {
         DWORD code = 0;
-        if (GetExitCodeProcess(trimp_vl_process, &code) && code == STILL_ACTIVE) {
-            CloseHandle(trimp_vl_process);
-            trimp_vl_process = NULL;
-        } else {
+        if (!GetExitCodeProcess(trimp_vl_process, &code) || code != STILL_ACTIVE) {
             CloseHandle(trimp_vl_process);
             trimp_vl_process = NULL;
         }
     }
 
-    wchar_t server[2048], model[2048], mmproj[2048];
-    if (!win_wide(snip_core_trimp_ocr_path(0), server, ARRAYSIZE(server)) ||
-        !win_wide(snip_core_trimp_ocr_path(1), model, ARRAYSIZE(model)) ||
-        !win_wide(snip_core_trimp_ocr_path(2), mmproj, ARRAYSIZE(mmproj))) return false;
+    if (!trimp_vl_process) {
+        wchar_t server[2048], model[2048], mmproj[2048];
+        if (!win_wide(snip_core_trimp_ocr_path(0), server, ARRAYSIZE(server)) ||
+            !win_wide(snip_core_trimp_ocr_path(1), model, ARRAYSIZE(model)) ||
+            !win_wide(snip_core_trimp_ocr_path(2), mmproj, ARRAYSIZE(mmproj))) return false;
 
-    wchar_t command[8192];
-    int written = _snwprintf(command, ARRAYSIZE(command) - 1,
-        L"\"%s\" --model \"%s\" --mmproj \"%s\" --host 127.0.0.1 --port %u --ctx-size 8192 --n-gpu-layers 99 --temp 0 --jinja --threads 8",
-        server, model, mmproj, win_trimp_vl_port());
-    if (written < 0 || (size_t)written >= ARRAYSIZE(command) - 1) return false;
-    command[written] = 0;
+        wchar_t command[8192];
+        int written = _snwprintf(command, ARRAYSIZE(command) - 1,
+            L"\"%s\" --model \"%s\" --mmproj \"%s\" --host 127.0.0.1 --port %u --ctx-size 8192 --n-gpu-layers 99 --temp 0 --jinja --threads 8",
+            server, model, mmproj, win_trimp_vl_port());
+        if (written < 0 || (size_t)written >= ARRAYSIZE(command) - 1) return false;
+        command[written] = 0;
 
-    wchar_t cwd[2048];
-    lstrcpynW(cwd, server, ARRAYSIZE(cwd));
-    wchar_t *slash = wcsrchr(cwd, L'\\');
-    if (!slash) return false;
-    *slash = 0;
-    STARTUPINFOW si = { .cb = sizeof(si) };
-    PROCESS_INFORMATION pi = {0};
-    if (!CreateProcessW(server, command, NULL, NULL, FALSE, CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
-                        NULL, cwd, &si, &pi)) return false;
-    CloseHandle(pi.hThread);
-    trimp_vl_process = pi.hProcess;
+        wchar_t cwd[2048];
+        lstrcpynW(cwd, server, ARRAYSIZE(cwd));
+        wchar_t *slash = wcsrchr(cwd, L'\\');
+        if (!slash) return false;
+        *slash = 0;
+        STARTUPINFOW si = { .cb = sizeof(si) };
+        PROCESS_INFORMATION pi = {0};
+        if (!CreateProcessW(server, command, NULL, NULL, FALSE, CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
+                            NULL, cwd, &si, &pi)) return false;
+        CloseHandle(pi.hThread);
+        trimp_vl_process = pi.hProcess;
+    }
 
     /* The model can take a while to load into VRAM. Poll health, and stop
      * early if llama-server exits rather than leaving OCR hanging. */
