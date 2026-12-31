@@ -228,10 +228,10 @@ test "OCR providers preserve explicit model, language and precision across upgra
     try expect(cfg.ocr_engine == (if (trimp) 7 else 0) and cfg.ocr_language == 0);
     if (trimp) {
         var legacy = config.Config{};
-        ini.parse(&legacy, "[sniplite]\\nocr_engine=small\\n");
+        ini.parse(&legacy, "[sniplite]\nocr_engine=small\n");
         try expect(legacy.ocr_engine == 7);
         var current = config.Config{};
-        ini.parse(&current, "[trimp]\\nocr_engine=small\\ntrimp_vl_model=D:\\\\software\\\\Trimp\\\\models\\\\vision.gguf\\n");
+        ini.parse(&current, "[trimp]\nocr_engine=small\ntrimp_vl_model=D:\\software\\Trimp\\models\\vision.gguf\n");
         try expect(current.ocr_engine == 1);
     }
     const base = cfg;
