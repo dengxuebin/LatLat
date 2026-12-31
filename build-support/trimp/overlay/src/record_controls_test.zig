@@ -226,6 +226,14 @@ test "OCR providers preserve explicit model, language and precision across upgra
     ini.parse(&cfg, original);
     const trimp = std.mem.eql(u8, @import("features").edition, "portable_standard");
     try expect(cfg.ocr_engine == (if (trimp) 7 else 0) and cfg.ocr_language == 0);
+    if (trimp) {
+        var legacy = config.Config{};
+        ini.parse(&legacy, "[sniplite]\\nocr_engine=small\\n");
+        try expect(legacy.ocr_engine == 7);
+        var current = config.Config{};
+        ini.parse(&current, "[trimp]\\nocr_engine=small\\ntrimp_vl_model=D:\\\\software\\\\Trimp\\\\models\\\\vision.gguf\\n");
+        try expect(current.ocr_engine == 1);
+    }
     const base = cfg;
     cfg.ocr_engine = 1;
     cfg.ocr_language = 4;
