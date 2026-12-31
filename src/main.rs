@@ -3229,9 +3229,9 @@ mod tests {
         assert_eq!(labels(&VIEW_BUTTONS), ["Change layout…"]);
         assert_eq!(labels(&VIEW_FILTER_MODES), ["Everything mode", "Current mode"]);
         assert_eq!(labels(&VIEW_TOP), [
+            "Filter mode",
             "Folder tree\tCtrl+Shift+E",
             "Tabs in panes",
-            "Filter mode",
             "Show hidden files\tCtrl+H",
             "Show file name extensions",
             "Double-click empty space: parent folder",
