@@ -660,7 +660,7 @@ pub fn merge(cfg: *const Config, baseline: ?*const Config, original: Text, buf: 
     }
     if (s.kind == .sniplite) {
         var start = s.preamble;
-        if (s.legacy_sniplite) {
+        if (s.legacy_sniplite and std.mem.eql(u8, @import("features").edition, "portable_standard")) {
             // Upgrade the old section name on first save so the one-time OCR
             // migration cannot run again on the next launch.
             try out.add(text[start..s.header]);
