@@ -451,6 +451,7 @@ const Section = struct {
     start: usize = 0,
     end: usize,
     kind: enum { empty, unknown, preview, sniplite } = .empty,
+    legacy_sniplite: bool = false,
 
     fn find(text: Text) Section {
         var s = Section{ .end = text.len };
@@ -473,9 +474,10 @@ const Section = struct {
                 inside = false;
             }
             const name = std.mem.trim(u8, line[1..close], " \t");
-            const native = eq(name, "trimp") or eq(name, "sniplite");
+            const legacy_sniplite = eq(name, "sniplite");
+            const native = eq(name, "trimp") or legacy_sniplite;
             if (native or (s.kind != .preview and eq(name, "sniplite-next"))) {
-                s = .{ .header = start, .start = lines.pos, .end = text.len, .kind = if (native) .sniplite else .preview };
+                s = .{ .header = start, .start = lines.pos, .end = text.len, .kind = if (native) .sniplite else .preview, .legacy_sniplite = legacy_sniplite };
                 inside = true;
             } else if (s.kind == .unknown) s.end = @min(s.end, start);
         }
@@ -583,7 +585,7 @@ pub fn parse(cfg: *Config, original: Text) void {
     // keys. Migrate those first-run Trimp configs to the already-configured
     // local PaddleOCR-VL backend. Once the new path keys are written, preserve
     // the user's explicit choice of PP-OCRv6 Small on subsequent launches.
-    if (section.kind == .sniplite and @import("features").ocr and
+    if (section.legacy_sniplite and @import("features").ocr and
         std.mem.eql(u8, @import("features").edition, "portable_standard") and
         std.mem.indexOf(u8, section_text, "trimp_vl_model=") == null and
         (cfg.ocr_engine == 0 or cfg.ocr_engine == 1))
