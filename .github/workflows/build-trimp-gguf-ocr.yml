@@ -47,7 +47,7 @@ jobs:
         run: |
           python build-support/trimp/apply_trimp_patch.py sniplite-src
           if ($LASTEXITCODE -ne 0) { throw "Trimp patch failed" }
-          python -c "from pathlib import Path; root=Path('sniplite-src'); assert 'SNIP_OCR_TRIMP_VL' in (root/'include/snip_core.h').read_text(encoding='utf-8'); assert 'trimp_path_target' in (root/'src/ui/views/preferences.zig').read_text(encoding='utf-8'); assert 'win_trimp_vl_ready' in (root/'src/platform/windows/win_offline.c').read_text(encoding='utf-8'); assert 'PaddleOCR-VL' in (root/'src/core/labels.tsv').read_text(encoding='utf-8'); print('Trimp overlays copied and verified')"
+          python -c "from pathlib import Path; root=Path('sniplite-src'); assert 'SNIP_OCR_TRIMP_VL' in (root/'include/snip_core.h').read_text(encoding='utf-8'); assert 'trimp_path_target' in (root/'src/ui/views/preferences.zig').read_text(encoding='utf-8'); assert 'win_trimp_vl_ready' in (root/'src/platform/windows/win_ocr.c').read_text(encoding='utf-8'); assert 'if (model == SNIP_OCR_TRIMP_VL) return true;' in (root/'src/platform/windows/win_offline.c').read_text(encoding='utf-8'); assert 'PaddleOCR-VL' in (root/'src/core/labels.tsv').read_text(encoding='utf-8'); print('Trimp overlays copied and verified')"
           if ($LASTEXITCODE -ne 0) { throw "Trimp post-patch audit failed" }
 
       - name: Build portable_standard executable
