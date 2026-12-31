@@ -575,8 +575,21 @@ pub fn valid(text: Text) bool {
 pub fn parse(cfg: *Config, original: Text) void {
     const body = without_bom(original);
     const section = Section.find(body);
+    const section_text = body[section.start..section.end];
     var entries = Entries{};
-    entries.load(cfg, body[section.start..section.end], section.kind != .sniplite);
+    entries.load(cfg, section_text, section.kind != .sniplite);
+
+    // V0.1.0 stored sniplite's legacy Tiny/Small engine but had no GGUF path
+    // keys. Migrate those first-run Trimp configs to the already-configured
+    // local PaddleOCR-VL backend. Once the new path keys are written, preserve
+    // the user's explicit choice of PP-OCRv6 Small on subsequent launches.
+    if (section.kind == .sniplite and @import("features").ocr and
+        std.mem.eql(u8, @import("features").edition, "portable_standard") and
+        std.mem.indexOf(u8, section_text, "trimp_vl_model=") == null and
+        (cfg.ocr_engine == 0 or cfg.ocr_engine == 1))
+    {
+        cfg.ocr_engine = 7;
+    }
 }
 
 const Output = struct {
