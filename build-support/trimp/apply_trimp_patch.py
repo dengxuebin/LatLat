@@ -102,6 +102,7 @@ def main() -> int:
         "src/core/labels.tsv",
         "src/capture/ocr_http.zig",
         "src/main.zig",
+        "src/record_controls_test.zig",
         "src/ui/views/preferences.zig",
         "src/platform/windows/win_platform.h",
         "src/platform/windows/win_offline.c",
