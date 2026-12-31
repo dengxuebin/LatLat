@@ -70,7 +70,7 @@ def main() -> int:
     updated = old.replace("sniplite.ini", "trimp.ini")
     rows = []
     for row in updated.splitlines(keepends=True):
-        if row.split("\\t", 1)[0] == "hotkey_priority_hint":
+        if row.split("\t", 1)[0] == "hotkey_priority_hint":
             row = row.replace("sniplite", "Trimp")
         rows.append(row)
     result = "".join(rows)
@@ -92,7 +92,7 @@ def main() -> int:
         if not backup.exists(): shutil.copy2(win, backup)
         win.write_text(result, encoding="utf-8", newline="")
 
-    (root / ".trimp-patched").write_text(BASE_COMMIT + "\\nTrimp portable_standard 0.1.0\\n", encoding="ascii")
+    (root / ".trimp-patched").write_text(BASE_COMMIT + "\nTrimp portable_standard 0.1.0\n", encoding="ascii")
     print("Trimp portable_standard source patch applied.")
     return 0
 
