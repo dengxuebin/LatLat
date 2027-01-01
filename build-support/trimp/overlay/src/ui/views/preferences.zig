@@ -214,6 +214,7 @@ const WidgetId = enum(u16) {
     hk_spot,
     hk_lens,
     hk_color,
+    hk_ocr_table,
     hk_fullscreen = 740,
     field_apply,
     hk_priority,
