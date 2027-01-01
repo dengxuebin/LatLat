@@ -122,13 +122,26 @@ def main() -> int:
     # Give Trimp a dedicated OCR toolbar layout while keeping upstream behavior
     # unchanged for every other edition. The task byte reuses the existing ABI
     # reserved byte and is copied into each asynchronous OCR request.
+    # Give table OCR its own editor action/shortcut. on_key() resolves
+    # toolbar buttons by EditorAction; reusing .ocr selects the text button first.
+    action_patches = [
+      ("src/core/action.zig", "    lens,\n    color,\n};", "    lens,\n    color,\n    ocr_table,\n};", 1),
+      ("src/core/action.zig", '"rect", "ellipse", "line", "arrow", "pen",      "marker", "mosaic", "text", "number", "spotlight", "magnify", "color",', '"rect", "ellipse", "line", "arrow", "pen",      "marker", "mosaic", "text", "number", "spotlight", "magnify", "color", "ocr_table",', 1),
+      ("src/core/action.zig", "    ctrl('7'),       ctrl('8'),       ctrl('9'), .{},       .{},             .{ .key = 'C' },", "    ctrl('7'),       ctrl('8'),       ctrl('9'), .{},       .{},             .{ .key = 'C' }, ctrl_shift('O'),", 1),
+      ("src/core/action.zig", "        .ocr, .ocr_copy => features.ocr,", "        .ocr, .ocr_copy, .ocr_table => features.ocr,", 1),
+      ("src/core/action.zig", "    return .none;\n}\n\n// Every global binding must have a destination.", "    return .none;\n}\n\ntest \"table OCR uses a distinct Ctrl+Shift+O editor binding\" {\n    const event = types.KeyEvent{ .key = .o, .modifiers = types.MOD_CTRL | types.MOD_SHIFT, .is_down = true, .virtual_key = 'O' };\n    try std.testing.expectEqual(EditorAction.ocr_table, editor_binding(&DEFAULT_EDITOR_KEYS, &event));\n    const text_event = types.KeyEvent{ .key = .o, .modifiers = types.MOD_CTRL, .is_down = true, .virtual_key = 'O' };\n    try std.testing.expectEqual(EditorAction.ocr, editor_binding(&DEFAULT_EDITOR_KEYS, &text_event));\n}\n\n// Every global binding must have a destination.", 1),
+      ("src/core/i18n.zig", "            .ocr_copy => self.tr(.recognize_and_copy),", "            .ocr_copy => self.tr(.recognize_and_copy),\n            .ocr_table => self.tr(.trimp_task_table),", 1),
+    ]
+    for rel, old, new, n in action_patches:
+        replace(root, rel, old, new, n)
+
     toolbar_patches = [
       ("src/ui/views/capture_bar.zig", "    action_ocr,\n    action_ocr_copy,", "    action_ocr,\n    action_ocr_table,\n    action_ocr_copy,", 1),
-      ("src/ui/views/capture_bar.zig", "    .undo, .redo, .long,    .ocr,  .ocr_copy, .record, .pin,    .save,   .none, .copy,", "    .undo, .redo, .long,    .ocr,  .ocr, .ocr_copy, .record, .pin,    .save,   .none, .copy,", 1),
+      ("src/ui/views/capture_bar.zig", "    .undo, .redo, .long,    .ocr,  .ocr_copy, .record, .pin,    .save,   .none, .copy,", "    .undo, .redo, .long,    .ocr,  .ocr_table, .ocr_copy, .record, .pin,    .save,   .none, .copy,", 1),
       ("src/ui/views/capture_bar.zig", "            .action_ocr, .action_ocr_copy => ocr and @import(\"features\").ocr,", "            .action_ocr, .action_ocr_table, .action_ocr_copy => ocr and @import(\"features\").ocr,", 1),
       ("src/ui/views/capture_bar.zig", "    show_ocr: bool = true,\n    pin_edit: bool = false,", "    show_ocr: bool = true,\n    trimp_vl: bool = false,\n    pin_edit: bool = false,", 1),
       ("src/ui/views/capture_bar.zig", "            .tool_star => l.tr(.star),\n            .action_pin => l.tr(.pin_to_the_screen),", "            .tool_star => l.tr(.star),\n            .action_ocr_table => l.tr(.trimp_task_table),\n            .action_ocr_copy => if (cfg.ocr_engine == 7) l.tr(.trimp_task_formula) else l.editor_name(action),\n            .action_pin => l.tr(.pin_to_the_screen),", 1),
-      ("src/ui/views/capture_bar.zig", "        .action_ocr => .ocr,\n        .action_ocr_copy => .ocr_copy,", "        .action_ocr => .ocr,\n        .action_ocr_table => .ocr,\n        .action_ocr_copy => .ocr_copy,", 1),
+      ("src/ui/views/capture_bar.zig", "        .action_ocr => .ocr,\n        .action_ocr_copy => .ocr_copy,", "        .action_ocr => .ocr,\n        .action_ocr_table => .ocr_table,\n        .action_ocr_copy => .ocr_copy,", 1),
       ("src/ui/views/capture_bar.zig", "    commands: [11]ToolbarButtonId = @splat(.none),", "    commands: [12]ToolbarButtonId = @splat(.none),", 1),
       ("src/ui/views/capture_bar.zig", "    buttons: [18]ToolbarButtonId = @splat(.none),\n    button_rects: [18]Rect = @splat(.{}),", "    buttons: [19]ToolbarButtonId = @splat(.none),\n    button_rects: [19]Rect = @splat(.{}),", 1),
       ("src/ui/views/capture_bar.zig", "pub fn decimal_digit(vk: u32) ?u32 {", "pub fn button_visible(id: ToolbarButtonId, state: PropBarState) bool {\n    return switch (id) {\n        .action_ocr_table => state.trimp_vl and Actions.visible(id, state.pin_edit, state.show_ocr),\n        else => Actions.visible(id, state.pin_edit, state.show_ocr),\n    };\n}\n\npub fn decimal_digit(vk: u32) ?u32 {", 1),
