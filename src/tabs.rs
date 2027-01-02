@@ -363,9 +363,11 @@ pub(crate) fn tab_hit(strip: RECT, n: usize, cur: usize, x: i32, y: i32, dpi: i3
 pub(crate) enum DropAt {
     // another tab, of a folder on disk or a share: into that folder, as onto the folder in Explorer
     Into(usize, String),
+    // the current pane's file list: its displayed folder is the actual drop destination
+    Current(String),
     // another tab of a shell place (This PC, a library, the Recycle Bin …): nothing, rather than opening here
     Refuse,
-    // the current tab, '+', the strip's empty end, the fields and buttons, tabs off: opened in this pane (#36)
+    // header fields/buttons and other open zones: open the dropped folder here (#36)
     Open,
 }
 
@@ -383,6 +385,67 @@ pub(crate) fn drop_at(hit: Option<TabHit>, cur: usize, tabs: &[String]) -> DropA
             None => DropAt::Open,
         },
         _ => DropAt::Open,
+    }
+}
+
+// A point in a pane's list body targets the folder displayed by that pane; header drops retain tab/open rules.
+pub(crate) fn pane_drop_at(
+    view: RECT,
+    x: i32,
+    y: i32,
+    list_gap: bool,
+    hit: Option<TabHit>,
+    cur: usize,
+    tabs: &[String],
+    current: &str,
+) -> DropAt {
+    if list_gap && inside(view, x, y) {
+        DropAt::Current(current.to_string())
+    } else {
+        drop_at(hit, cur, tabs)
+    }
+}
+
+#[cfg(test)]
+mod drop_tests {
+    use super::*;
+
+    #[test]
+    fn pane_body_targets_its_displayed_parent_folder() {
+        let view = RECT { left: 4, top: 56, right: 796, bottom: 596 };
+        let tabs = vec![r"C:\Target".to_string()];
+        assert_eq!(
+            pane_drop_at(view, 400, 200, true, None, 0, &tabs, r"C:\Target"),
+            DropAt::Current(r"C:\Target".to_string())
+        );
+        assert_eq!(
+            pane_drop_at(view, 4, 56, true, None, 0, &tabs, r"C:\Target"),
+            DropAt::Current(r"C:\Target".to_string())
+        );
+        assert_eq!(
+            pane_drop_at(view, 796, 200, false, None, 0, &tabs, r"C:\Target"),
+            DropAt::Open
+        );
+    }
+
+    #[test]
+    fn list_item_is_not_mistaken_for_a_parent_folder_gap() {
+        let view = RECT { left: 4, top: 56, right: 796, bottom: 596 };
+        let tabs = vec![r"C:\Target".to_string()];
+        assert_eq!(
+            pane_drop_at(view, 400, 200, false, None, 0, &tabs, r"C:\Target"),
+            DropAt::Open
+        );
+    }
+
+    #[test]
+    fn tab_drop_still_targets_the_folder_under_the_tab() {
+        let view = RECT { left: 0, top: 50, right: 500, bottom: 400 };
+        let tabs = vec![r"C:\Target".to_string(), r"C:\Target\Folder-B".to_string()];
+        assert_eq!(
+            pane_drop_at(view, 100, 25, false, Some(TabHit::Tab(1)), 0, &tabs, r"C:\Target"),
+            DropAt::Into(1, r"C:\Target\Folder-B".to_string())
+        );
     }
 }
 

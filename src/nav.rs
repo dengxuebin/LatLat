@@ -2305,7 +2305,64 @@ pub(crate) struct PaneDrop {
 }
 
 impl PaneDrop {
-    // Where screen point pt is in the header: another tab's folder, a tab that takes no drops, or (#36) open.
+    // True only for a blank area inside the actual Shell file list. A file/folder row is left to Explorer.
+    unsafe fn list_gap_at(&self, pt: &POINTL) -> bool {
+        let i = self.slot.load(Ordering::SeqCst);
+        let Some(view) = view_of::<IShellView>(i).and_then(|sv| sv.GetWindow().ok()) else { return false };
+        let h = WindowFromPoint(POINT { x: pt.x, y: pt.y });
+        if !in_view_list(view, h) {
+            return false;
+        }
+        let mut class = [0u16; 32];
+        let n = GetClassNameW(h, &mut class) as usize;
+        match String::from_utf16_lossy(&class[..n]).as_str() {
+            "SysListView32" => {
+                let mut p = POINT { x: pt.x, y: pt.y };
+                if !ScreenToClient(h, &mut p).as_bool() {
+                    return false;
+                }
+                let mut hit = LVHITTESTINFO { pt: p, ..Default::default() };
+                SendMessageW(h, LVM_HITTEST, None, Some(LPARAM(&mut hit as *mut _ as isize))).0 < 0
+            }
+            "DirectUIHWND" => {
+                // Windows versions using the DirectUI list expose each item through MSAA. If the
+                // hit item rectangle does not contain the pointer, the point is an inter-row gap.
+                let mut acc = None;
+                let mut child = VARIANT::default();
+                if AccessibleObjectFromPoint(POINT { x: pt.x, y: pt.y }, &mut acc, &mut child).is_err() {
+                    return false;
+                }
+                let Some(acc) = acc else {
+                    _ = VariantClear(&mut child);
+                    return false;
+                };
+                let role = acc.get_accRole(&child).ok();
+                let mut l = 0;
+                let mut t = 0;
+                let mut w = 0;
+                let mut h = 0;
+                _ = acc.accLocation(&mut l, &mut t, &mut w, &mut h, &child);
+                _ = VariantClear(&mut child);
+                let Some(mut role) = role else { return false };
+                let value = if role.Anonymous.Anonymous.vt == VT_I4 {
+                    role.Anonymous.Anonymous.Anonymous.lVal
+                } else {
+                    0
+                };
+                _ = VariantClear(&mut role);
+                if value == ROLE_SYSTEM_LIST as i32 {
+                    true
+                } else if value == ROLE_SYSTEM_LISTITEM as i32 {
+                    pt.x < l || pt.x >= l.saturating_add(w) || pt.y < t || pt.y >= t.saturating_add(h)
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        }
+    }
+
+    // Where screen point pt is in the header or a genuine list gap: another tab, parent-folder gap, refuse, or open.
     unsafe fn at(&self, pt: &POINTL) -> DropAt {
         let mut p = POINT { x: pt.x, y: pt.y };
         let mut rc = RECT::default();
@@ -2313,9 +2370,11 @@ impl PaneDrop {
             return DropAt::Open;
         }
         let i = self.slot.load(Ordering::SeqCst);
-        let (list, cur, dpi) = app(|a| (a.s.tab_list(i), a.s.tab[i], a.dpi));
-        let hit = tab_hit(pane_geo(rc.right, rc.bottom, dpi).tabs, list.len(), cur, p.x, p.y, dpi);
-        drop_at(hit, cur, &list)
+        let (list, cur, dpi, current) = app(|a| (a.s.tab_list(i), a.s.tab[i], a.dpi, a.s.paths[i].clone()));
+        let pg = pane_geo(rc.right, rc.bottom, dpi);
+        let hit = tab_hit(pg.tabs, list.len(), cur, p.x, p.y, dpi);
+        let gap = inside(pg.view, p.x, p.y) && self.list_gap_at(pt);
+        pane_drop_at(pg.view, p.x, p.y, gap, hit, cur, &list, &current)
     }
     // Shades tab k as the mouse does (None: off again).
     unsafe fn light(&self, k: Option<usize>) {
@@ -2333,7 +2392,12 @@ impl PaneDrop {
                 *effect = self.relay.over(&path, keys, pt);
                 self.light((*effect != DROPEFFECT_NONE).then_some(k)); // a folder that says no isn't lit
             }
-            DropAt::Into(..) | DropAt::Refuse => {
+            DropAt::Current(path) if self.ok.get() => {
+                self.light(None);
+                *effect = self.relay.over(&path, keys, pt);
+                self.hover(*effect != DROPEFFECT_NONE); // visible feedback over the actual destination pane
+            }
+            DropAt::Into(..) | DropAt::Current(..) | DropAt::Refuse => {
                 self.relay.leave();
                 self.hover(false);
                 self.light(None);
@@ -2424,8 +2488,8 @@ impl IDropTarget_Impl for PaneDrop_Impl {
                 }
             };
             match self.at(pt) {
-                // into another tab's folder: the shell copies / moves; this pane stays where it is (no queue)
-                DropAt::Into(_, path) if self.ok.get() => {
+                // into another tab or the current pane's folder: the shell performs the actual copy / move.
+                DropAt::Into(_, path) | DropAt::Current(path) if self.ok.get() => {
                     let eff = self.relay.settle(&path, pt);
                     image_off(eff); // the drag image goes before a conflict or confirm dialog can come up
                     if eff != DROPEFFECT_NONE {
@@ -2434,7 +2498,7 @@ impl IDropTarget_Impl for PaneDrop_Impl {
                     self.relay.end();
                     return Ok(());
                 }
-                DropAt::Into(..) | DropAt::Refuse => {}
+                DropAt::Into(..) | DropAt::Current(..) | DropAt::Refuse => {}
                 DropAt::Open => {
                     self.relay.end();
                     let eff = drop_pick(allowed);
